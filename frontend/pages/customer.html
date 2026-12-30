@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>客户管理 · 箱包成本核算与经营决策系统</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <style>
+    .cust-addr { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+    .cust-code { font-family: var(--font-num); font-size: 12.5px; color: var(--brand-700, #14657a); }
+  </style>
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page-body" id="pageBody">
+        <div class="page-head">
+          <div>
+            <div class="page-title">客户管理</div>
+            <div class="page-desc">客户编码 / 名称 / 联系人 / 电话 / 地址 / 信用账期 / 状态统一维护；业务员仅可见本人创建的客户，财务 / 管理者 / 管理员可见全部</div>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-primary" id="newCustomerBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              新增客户
+            </button>
+          </div>
+        </div>
+
+        <div class="notice notice-info mt-16" id="salesNotice" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r=".7" fill="currentColor"/></svg>
+          <span>当前为业务员视角：列表仅显示你本人创建的客户；新增、编辑与删除均在本页完成，客户编码留空时由系统自动生成。</span>
+        </div>
+
+        <div class="card mt-16 fade-up d1">
+          <div class="toolbar">
+            <div class="input-icon search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+              <input class="input" id="keyword" placeholder="搜索客户编码 / 名称 / 联系人 / 电话">
+            </div>
+            <select class="select" id="statusFilter" style="width:130px">
+              <option>全部状态</option>
+              <option>启用</option>
+              <option>停用</option>
+            </select>
+            <button class="btn btn-sm" id="searchBtn">查询</button>
+            <button class="btn btn-sm btn-ghost" id="resetBtn">重置</button>
+            <span class="spacer"></span>
+            <span class="fs-12 text-muted" id="customerCount">共 0 条客户</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th style="width:110px">客户编码</th>
+                  <th>客户名称</th>
+                  <th style="width:90px">联系人</th>
+                  <th style="width:130px">联系电话</th>
+                  <th>地址</th>
+                  <th class="t-center" style="width:90px">账期(天)</th>
+                  <th style="width:100px">业务员</th>
+                  <th class="t-center" style="width:80px">状态</th>
+                  <th class="t-center" style="width:150px">操作</th>
+                </tr>
+              </thead>
+              <tbody id="custTbody">
+                <tr><td colspan="9"><div class="skeleton" style="height:38px;margin:8px"></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <div class="info" id="pageInfo">—</div>
+            <div class="pager">
+              <button class="btn btn-sm" id="prevPage">上一页</button>
+              <button class="btn btn-sm" id="nextPage">下一页</button>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- 新增 / 编辑客户弹窗（共用） -->
+  <div class="overlay" id="custOverlay"></div>
+  <div class="modal" id="custModal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="custModalTitle">新增客户</div>
+        <div class="modal-sub" id="custModalSub">客户名称必填；客户编码留空由系统自动生成（如 CUS-014）</div>
+      </div>
+      <button class="modal-close" id="custModalClose" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field">
+          <label>客户编码</label>
+          <input class="input" id="fCode" type="text" placeholder="留空则系统自动生成（如 CUS-014）">
+          <div class="error-text">客户编码格式不合法</div>
+        </div>
+        <div class="field">
+          <label>客户名称 <span class="req">*</span></label>
+          <input class="input" id="fName" type="text" placeholder="客户公司名称">
+          <div class="error-text">请输入客户名称</div>
+        </div>
+        <div class="field">
+          <label>联系人</label>
+          <input class="input" id="fContact" type="text" placeholder="联系人姓名（可选）">
+        </div>
+        <div class="field">
+          <label>联系电话</label>
+          <input class="input" id="fPhone" type="text" placeholder="手机号 / 座机（可选）">
+        </div>
+        <div class="field span-2">
+          <label>地址</label>
+          <input class="input" id="fAddress" type="text" placeholder="收货 / 开票地址（可选）">
+        </div>
+        <div class="field">
+          <label>信用账期（天）</label>
+          <input class="input" id="fCreditDays" type="number" min="0" step="1" value="30">
+        </div>
+        <div class="field">
+          <label>状态</label>
+          <select class="select" id="fStatus">
+            <option value="1">启用</option>
+            <option value="0">停用</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="custCancel" type="button">取消</button>
+      <button class="btn btn-primary" id="custSave" type="button">保存客户</button>
+    </div>
+  </div>
+
+  <script src="../js/mock-data.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/api-backend.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    (function () {
+      const ok = Layout.init({
+        active: 'customer', title: '客户管理', roles: ['sales'],
+        breadcrumb: ['业务管理', '客户管理']
+      });
+      if (!ok) return;
+
+      const currentUser = Auth.current();
+      // 客户管理只对业务员开放；财务 / 管理者在「基础档案 › 客户档案」查询与维护
+      const canWrite = currentUser.role === 'sales';
+      const PAGE_SIZE = 10;
+      const state = { rows: [], filtered: [], page: 1, kw: '', status: '全部', editing: null };
+
+      const $ = id => document.getElementById(id);
+
+      if (!canWrite) $('newCustomerBtn').style.display = 'none';
+      if (currentUser.role === 'sales') $('salesNotice').style.display = '';
+
+      async function load() {
+        try {
+          const rows = await API.listCustomers();
+          state.rows = (rows || []).map(c => ({
+            ...c,
+            address: c.address || c.region || '',
+            creditDays: c.creditDays != null ? c.creditDays : (c.term != null ? c.term : 30)
+          }));
+          applyFilter();
+        } catch (e) {
+          state.rows = [];
+          state.filtered = [];
+          renderTable();
+          toast(e.message || '客户数据加载失败', 'error');
+        }
+      }
+
+      function applyFilter() {
+        const kw = state.kw.trim().toLowerCase();
+        state.filtered = state.rows.filter(r => {
+          if (state.status === '启用' && Number(r.status) !== 1) return false;
+          if (state.status === '停用' && Number(r.status) !== 0) return false;
+          if (!kw) return true;
+          return [r.code, r.name, r.contact, r.phone].some(v => String(v == null ? '' : v).toLowerCase().includes(kw));
+        });
+        state.page = 1;
+        renderTable();
+      }
+
+      function statusTag(v) {
+        return Number(v) === 0
+          ? '<span class="tag tag-gray no-dot">停用</span>'
+          : '<span class="tag tag-green no-dot">启用</span>';
+      }
+
+      function renderTable() {
+        const tb = $('custTbody');
+        const total = state.filtered.length;
+        const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+        if (state.page > pages) state.page = pages;
+        const start = (state.page - 1) * PAGE_SIZE;
+        const pageRows = state.filtered.slice(start, start + PAGE_SIZE);
+
+        if (!pageRows.length) {
+          tb.innerHTML = `<tr><td colspan="9"><div class="empty"><div class="empty-title">暂无客户</div><div class="empty-desc">${canWrite ? '点击右上角「新增客户」建档，编码留空将自动生成' : '当前角色仅可查询客户，新增 / 编辑 / 删除由业务员操作'}</div></div></td></tr>`;
+        } else {
+          tb.innerHTML = pageRows.map(r => {
+            const addr = r.address
+              ? `<span class="cust-addr" title="${Utils.esc(r.address)}">${Utils.esc(r.address)}</span>`
+              : '—';
+            const acts = canWrite
+              ? `<button class="btn-link" data-edit="${Utils.esc(r.id)}">编辑</button><span class="sep"></span><button class="btn-link danger" data-del="${Utils.esc(r.id)}">删除</button>`
+              : '<span class="text-muted fs-12">只读</span>';
+            const days = r.creditDays == null ? 30 : r.creditDays;
+            return `<tr>
+              <td class="cust-code">${Utils.esc(r.code || '—')}</td>
+              <td>${Utils.esc(r.name || '—')}</td>
+              <td>${Utils.esc(r.contact || '—')}</td>
+              <td class="num">${Utils.esc(r.phone || '—')}</td>
+              <td>${addr}</td>
+              <td class="t-center num">${Utils.esc(days)}</td>
+              <td style="font-size:12px">${Utils.esc(r.salesmanName || '—')}</td>
+              <td class="t-center">${statusTag(r.status)}</td>
+              <td class="t-center"><div class="row-actions" style="justify-content:center">${acts}</div></td>
+            </tr>`;
+          }).join('');
+          tb.querySelectorAll('[data-edit]').forEach(btn => btn.addEventListener('click', () => {
+            const row = state.filtered.find(x => String(x.id) === String(btn.dataset.edit));
+            if (row) openModal(row);
+          }));
+          tb.querySelectorAll('[data-del]').forEach(btn => btn.addEventListener('click', () => {
+            const row = state.filtered.find(x => String(x.id) === String(btn.dataset.del));
+            if (row) doDelete(row);
+          }));
+        }
+
+        $('customerCount').textContent = `共 ${total} 条客户`;
+        $('pageInfo').textContent = `共 ${total} 条 · 第 ${state.page}/${pages} 页`;
+        $('prevPage').disabled = state.page <= 1;
+        $('nextPage').disabled = state.page >= pages;
+      }
+
+      /* ---------- 新增 / 编辑共用弹窗 ---------- */
+      function openModal(row) {
+        state.editing = row || null;
+        const editing = !!row;
+        $('custModalTitle').textContent = editing ? '编辑客户' : '新增客户';
+        $('custModalSub').textContent = editing
+          ? '修改客户资料与状态；客户编码留空保存时保留原编码'
+          : '客户名称必填；客户编码留空由系统自动生成（如 CUS-014）';
+        $('custSave').textContent = editing ? '保存修改' : '保存客户';
+
+        $('fCode').value = editing ? (row.code || '') : '';
+        $('fName').value = editing ? (row.name || '') : '';
+        $('fContact').value = editing ? (row.contact || '') : '';
+        $('fPhone').value = editing ? (row.phone || '') : '';
+        $('fAddress').value = editing ? (row.address || '') : '';
+        $('fCreditDays').value = editing ? (row.creditDays != null ? row.creditDays : 30) : 30;
+        $('fStatus').value = editing ? String(row.status == null ? 1 : row.status) : '1';
+
+        $('fName').closest('.field').classList.remove('has-error');
+        $('custOverlay').classList.add('open');
+        $('custModal').classList.add('open');
+        setTimeout(() => $('fName').focus(), 120);
+      }
+
+      function closeModal() {
+        $('custOverlay').classList.remove('open');
+        $('custModal').classList.remove('open');
+        state.editing = null;
+      }
+
+      async function saveCustomer() {
+        const editing = !!state.editing;
+        const name = $('fName').value.trim();
+        const nameField = $('fName').closest('.field');
+        nameField.classList.remove('has-error');
+        if (!name) {
+          nameField.classList.add('has-error');
+          $('fName').focus();
+          return;
+        }
+        const daysRaw = Number($('fCreditDays').value);
+        const payload = {
+          code: $('fCode').value.trim(),
+          name,
+          contact: $('fContact').value.trim(),
+          phone: $('fPhone').value.trim(),
+          address: $('fAddress').value.trim(),
+          creditDays: isFinite(daysRaw) && daysRaw >= 0 ? daysRaw : 30,
+          status: Number($('fStatus').value) === 0 ? 0 : 1
+        };
+        const btn = $('custSave');
+        btn.disabled = true;
+        btn.textContent = '保存中…';
+        try {
+          if (editing) {
+            await API.updateCustomer(Object.assign({ customerId: state.editing.id }, payload));
+            toast('客户资料已更新', 'success');
+          } else {
+            await API.addCustomer(payload);
+            toast('客户新增成功', 'success');
+          }
+          closeModal();
+          await load();
+        } catch (e) {
+          toast(e.message || '保存失败', 'error', 3400);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = editing ? '保存修改' : '保存客户';
+        }
+      }
+
+      async function doDelete(row) {
+        const label = row.name || row.code || '';
+        if (!(await UI.confirm({ title: '删除客户', message: `确认删除客户「${label}」？若该客户已被报价或订单引用，将无法删除。`, okText: '删除', danger: true }))) return;
+        try {
+          await API.deleteCustomer(row.id);
+          toast('客户已删除', 'success');
+          await load();
+        } catch (e) {
+          toast(e.message || '删除失败', 'error', 3600);
+        }
+      }
+
+      /* ---------- 事件绑定 ---------- */
+      $('newCustomerBtn').addEventListener('click', () => openModal(null));
+      $('custModalClose').addEventListener('click', closeModal);
+      $('custCancel').addEventListener('click', closeModal);
+      $('custOverlay').addEventListener('click', closeModal);
+      $('custSave').addEventListener('click', saveCustomer);
+      $('searchBtn').addEventListener('click', () => {
+        state.kw = $('keyword').value;
+        state.status = $('statusFilter').value;
+        applyFilter();
+      });
+      $('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') $('searchBtn').click(); });
+      $('statusFilter').addEventListener('change', () => {
+        state.status = $('statusFilter').value;
+        applyFilter();
+      });
+      $('resetBtn').addEventListener('click', () => {
+        $('keyword').value = '';
+        $('statusFilter').value = '全部状态';
+        state.kw = '';
+        state.status = '全部';
+        applyFilter();
+      });
+      $('prevPage').addEventListener('click', () => { if (state.page > 1) { state.page--; renderTable(); } });
+      $('nextPage').addEventListener('click', () => { state.page++; renderTable(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+      load().catch(e => toast(e.message || '初始化失败', 'error'));
+    })();
+  </script>
+</body>
+</html>

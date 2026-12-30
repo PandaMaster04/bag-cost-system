@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>报表分析 · 箱包成本核算与经营决策系统</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <style>
+    .report-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .rk { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 15px 18px; box-shadow: var(--shadow-sm); position: relative; overflow: hidden; }
+    .rk::after { content: ""; position: absolute; right: -16px; top: -16px; width: 64px; height: 64px; border-radius: 50%; background: var(--brand-50); }
+    .rk .rk-label { font-size: 11.5px; color: var(--muted); }
+    .rk .rk-value { font-family: var(--font-num); font-size: 22px; font-weight: 650; margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .rk .rk-sub { font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+    .chart-card .chart { height: 300px; }
+    .table th.num-head, .table td.num { font-variant-numeric: tabular-nums; }
+    .share-bar { display: flex; align-items: center; gap: 8px; min-width: 100px; }
+    .share-bar .progress { flex: 1; }
+    .share-bar span { font-size: 11px; color: var(--muted); width: 36px; text-align: right; }
+    .loss-row td { background: #fffafa; }
+    .filter-dates { display: flex; align-items: center; gap: 8px; }
+    .filter-dates .input { width: 138px; height: 34px; font-size: 12.5px; }
+    .filter-dates .sep { color: var(--muted); font-size: 12px; }
+    .range-presets { display: flex; gap: 4px; }
+    .range-presets button { height: 30px; padding: 0 10px; border: 1px solid var(--line); background: #fff; border-radius: 7px; font-size: 11.5px; color: var(--ink-2); }
+    .range-presets button:hover { border-color: var(--brand-500); color: var(--brand-600); }
+    .range-presets button.active { background: var(--brand-700); border-color: var(--brand-700); color: #fff; }
+    @media (max-width: 1000px) { .report-kpis { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 620px) { .report-kpis { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page-body" id="pageBody">
+        <div class="page-head">
+          <div>
+            <div class="page-title">报表分析</div>
+            <div class="page-desc">订单、款式、客户三个维度看利润，款式报表按毛利率升序，亏损置顶</div>
+          </div>
+          <div class="page-actions">
+            <button class="btn" id="exportBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              导出当前报表
+            </button>
+          </div>
+        </div>
+
+        <div class="card fade-up" style="overflow:hidden">
+          <div class="toolbar" style="border-bottom:none;padding-bottom:0">
+            <div class="segmented" id="dimTabs">
+              <button data-dim="order" class="active">订单利润</button>
+              <button data-dim="product">款式利润</button>
+              <button data-dim="customer">客户销售</button>
+            </div>
+            <span class="spacer"></span>
+            <span class="fs-12 text-muted" id="rangeNote">—</span>
+          </div>
+          <div class="toolbar">
+            <div class="range-presets" id="presetBtns">
+              <button data-preset="month" class="active">本月</button>
+              <button data-preset="last6">近 6 个月</button>
+              <button data-preset="year">本年</button>
+            </div>
+            <div class="filter-dates">
+              <input class="input" type="date" id="fromDate">
+              <span class="sep">～</span>
+              <input class="input" type="date" id="toDate">
+            </div>
+            <select class="select" id="categoryFilter" style="width:128px;height:34px;font-size:12.5px">
+              <option value="全部">全部品类</option>
+            </select>
+            <select class="select" id="customerFilter" style="width:200px;height:34px;font-size:12.5px">
+              <option value="全部">全部客户</option>
+            </select>
+            <button class="btn btn-sm btn-primary" id="queryBtn">查询</button>
+            <span class="spacer"></span>
+            <span class="fs-12 text-muted" id="orderCount">—</span>
+          </div>
+        </div>
+
+        <div class="report-kpis mt-16 fade-up d1" id="reportKpis">
+          <div class="rk"><div class="skeleton" style="height:11px;width:60px"></div><div class="skeleton" style="height:24px;width:100px;margin-top:8px"></div></div>
+          <div class="rk"><div class="skeleton" style="height:11px;width:60px"></div><div class="skeleton" style="height:24px;width:100px;margin-top:8px"></div></div>
+          <div class="rk"><div class="skeleton" style="height:11px;width:60px"></div><div class="skeleton" style="height:24px;width:100px;margin-top:8px"></div></div>
+          <div class="rk"><div class="skeleton" style="height:11px;width:60px"></div><div class="skeleton" style="height:24px;width:100px;margin-top:8px"></div></div>
+        </div>
+
+        <div class="grid" style="grid-template-columns:minmax(0,1fr);gap:16px;margin-top:16px">
+          <div class="card fade-up d2">
+            <div class="card-head">
+              <div class="card-title" id="tableTitle">订单利润明细</div>
+              <span class="fs-12 text-muted">点击表头可排序</span>
+            </div>
+            <div class="table-wrap">
+              <table class="table" id="reportTable">
+                <thead id="reportThead"></thead>
+                <tbody id="reportTbody"></tbody>
+                <tfoot id="reportTfoot"></tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="notice notice-info mt-16">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r=".7" fill="currentColor"/></svg>
+          <span>口径：收入取订单成交金额（不取报价金额）；成本为四项标准成本合计（材料 + 人工 + 制造费用 + 委外）；款式维度的「其中人工分摊」= 订单数量 × 单件人工，人工属企业内部成本、不产生对外应付，故不进应付台账；毛利 = 收入 − 成本；毛利率 = 毛利 ÷ 收入。表底「筛选合计」一行按列对齐：订单数 / 销量 / 收入 / 成本 / 人工分摊 / 毛利 / 毛利率，客户维度最后一列是各客户应收余额相加（截至今日快照）；导出的 Excel 同样按列对齐，并附一行口径说明。报表、看板、智能体三处共用同一计算规则。</span>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="../js/mock-data.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/api-backend.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    (function () {
+      const ok = Layout.init({
+        active: 'report', title: '报表分析', roles: ['sales', 'finance', 'manager'],
+        breadcrumb: ['报表与智能', '报表分析']
+      });
+      if (!ok) return;
+
+      const state = { dim: 'order', meta: null, data: null, sort: { key: null, dir: -1 }, preset: 'month' };
+      let chart = null;
+
+      const dimTitles = {
+        order: { chart: '订单毛利率分布', table: '订单利润明细' },
+        product: { chart: '款式毛利率分布（升序）', table: '款式利润明细' },
+        customer: { chart: '客户毛利率分布', table: '客户销售明细' }
+      };
+
+      async function init() {
+        state.meta = await API.getMeta();
+        document.getElementById('categoryFilter').innerHTML = '<option value="全部">全部品类</option>' +
+          [...new Set(state.meta.products.map(p => p.category))].map(c => `<option value="${c}">${c}</option>`).join('');
+        document.getElementById('customerFilter').innerHTML = '<option value="全部">全部客户</option>' +
+          state.meta.customers.map(c => `<option value="${c.id}">${Utils.esc(c.name)}</option>`).join('');
+        applyPreset(state.preset);
+        await load();
+      }
+
+      const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+      function applyPreset(preset) {
+        state.preset = preset;
+        const from = document.getElementById('fromDate');
+        const to = document.getElementById('toDate');
+        const now = new Date();
+        if (preset === 'last6') {
+          from.value = ymd(new Date(now.getFullYear(), now.getMonth() - 5, 1));
+          to.value = Utils.today();
+        }
+        if (preset === 'month') {
+          from.value = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
+          to.value = Utils.today();
+        }
+        if (preset === 'year') {
+          from.value = now.getFullYear() + '-01-01';
+          to.value = Utils.today();
+        }
+        document.querySelectorAll('#presetBtns button').forEach(b => b.classList.toggle('active', b.dataset.preset === preset));
+      }
+
+      async function load() {
+        const filters = {
+          from: document.getElementById('fromDate').value,
+          to: document.getElementById('toDate').value,
+          category: document.getElementById('categoryFilter').value,
+          customerId: document.getElementById('customerFilter').value
+        };
+        const data = await API.getReport(state.dim, filters);
+        state.data = data;
+        state.sort = { key: null, dir: -1 };
+        render();
+      }
+
+      function render() {
+        const d = state.data;
+        if (!d) return;
+        document.getElementById('rangeNote').textContent = `${d.range.from} ～ ${d.range.to} · ${d.orderCount} 张订单`;
+        document.getElementById('orderCount').textContent = `共 ${d.orderCount} 张订单参与统计`;
+        document.getElementById('tableTitle').textContent = dimTitles[state.dim].table;
+        renderKpis(d.totals);
+        renderTable();
+      }
+
+      function renderKpis(t) {
+        const cards = [
+          { label: '营业收入', value: Utils.money(t.revenue, 0), sub: `${Utils.number(t.qty)} 只产品`, color: 'var(--ink)' },
+          { label: '营业成本', value: Utils.money(t.cost, 0), sub: `四项合计 · 其中人工 ${Utils.money(t.labor, 0)}`, color: 'var(--ink)' },
+          { label: '毛利额', value: Utils.money(t.gross, 0), sub: t.gross >= 0 ? '整体盈利' : '整体亏损', color: t.gross >= 0 ? 'var(--success)' : 'var(--danger)' },
+          { label: '综合毛利率', value: Utils.pct(t.margin), sub: `${t.orderCount} 张订单`, color: t.margin >= 0 ? 'var(--teal, #14657a)' : 'var(--danger)' }
+        ];
+        document.getElementById('reportKpis').innerHTML = cards.map(c => `
+          <div class="rk"><div class="rk-label">${c.label}</div><div class="rk-value" style="color:${c.color}">${c.value}</div><div class="rk-sub">${c.sub}</div></div>`).join('');
+      }
+
+      function renderChart(d) {
+        const el = document.getElementById('reportChart');
+        if (!window.echarts) { el.innerHTML = '<div class="empty"><div class="empty-title">图表库未加载</div></div>'; return; }
+        let items = d.chart.slice();
+        if (state.dim === 'order') items = items.slice(-10);
+        if (state.dim === 'customer') items = items.slice(0, 8);
+        if (state.dim === 'product') items = items.sort((a, b) => a.margin - b.margin);
+        el.style.height = Math.max(240, Math.min(420, items.length * 34)) + 'px';
+        if (chart) chart.dispose();
+        chart = echarts.init(el);
+        chart.setOption({
+          grid: { left: 110, right: 55, top: 10, bottom: 20 },
+          tooltip: {
+            trigger: 'axis', axisPointer: { type: 'shadow' },
+            backgroundColor: '#fff', borderColor: '#e3eaee', textStyle: { color: '#3c5a68', fontSize: 12 },
+            formatter: params => {
+              const it = items[params[0].dataIndex];
+              return `<div style="font-weight:600;margin-bottom:4px">${Utils.esc(it.name)}</div>
+                <div style="display:flex;gap:24px;justify-content:space-between"><span>毛利率</span><b style="color:${it.margin < 0 ? '#c94a4a' : '#14657a'}">${Utils.pct(it.margin)}</b></div>
+                <div style="display:flex;gap:24px;justify-content:space-between"><span>毛利额</span><b>${Utils.money(it.gross)}</b></div>`;
+            }
+          },
+          xAxis: {
+            type: 'value', axisLine: { show: false }, axisTick: { show: false },
+            splitLine: { lineStyle: { color: '#eef3f5', type: 'dashed' } },
+            axisLabel: { color: '#8fa2ad', fontSize: 10.5, formatter: v => v + '%' }
+          },
+          yAxis: {
+            type: 'category', data: items.map(i => i.name), axisLine: { show: false }, axisTick: { show: false },
+            axisLabel: { color: '#3c5a68', fontSize: 11, width: 96, overflow: 'truncate' }
+          },
+          series: [{
+            type: 'bar', barWidth: 14,
+            data: items.map(i => ({
+              value: +(i.margin * 100).toFixed(1),
+              itemStyle: { color: i.margin < 0 ? '#c94a4a' : '#14657a', borderRadius: [0, 4, 4, 0] }
+            })),
+            label: { show: true, position: 'right', fontSize: 10.5, color: '#6b8493', formatter: p => p.value + '%' }
+          }]
+        });
+      }
+
+      const columns = {
+        order: [
+          { key: 'no', label: '订单编号', sort: 'string' },
+          { key: 'date', label: '日期', sort: 'string' },
+          { key: 'customer', label: '客户' },
+          { key: 'product', label: '款式' },
+          { key: 'qty', label: '数量', align: 'right', sort: 'number', fmt: v => Utils.number(v) },
+          { key: 'price', label: '单价', align: 'right', sort: 'number', fmt: v => Utils.money(v) },
+          { key: 'revenue', label: '收入', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0) },
+          { key: 'cost', label: '成本', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0) },
+          { key: 'gross', label: '毛利', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0), color: true },
+          { key: 'margin', label: '毛利率', align: 'right', sort: 'number', fmt: v => Utils.pct(v), color: true, margin: true },
+          { key: 'status', label: '状态' }
+        ],
+        product: [
+          { key: 'product', label: '款式' },
+          { key: 'category', label: '品类' },
+          { key: 'orderCount', label: '订单数', align: 'right', sort: 'number' },
+          { key: 'qty', label: '销量', align: 'right', sort: 'number', fmt: v => Utils.number(v) },
+          { key: 'revenue', label: '收入', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0) },
+          { key: 'cost', label: '成本', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0) },
+          { key: 'labor', label: '其中人工分摊', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0) },
+          { key: 'gross', label: '毛利', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0), color: true },
+          { key: 'margin', label: '毛利率', align: 'right', sort: 'number', fmt: v => Utils.pct(v), color: true, margin: true },
+          { key: 'share', label: '收入占比', align: 'right', sort: 'number', share: true }
+        ],
+        customer: [
+          { key: 'customer', label: '客户' },
+          { key: 'region', label: '地址' },
+          { key: 'orderCount', label: '订单数', align: 'right', sort: 'number' },
+          { key: 'qty', label: '销量', align: 'right', sort: 'number', fmt: v => Utils.number(v) },
+          { key: 'revenue', label: '收入', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0) },
+          { key: 'cost', label: '成本', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0) },
+          { key: 'gross', label: '毛利', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0), color: true },
+          { key: 'margin', label: '毛利率', align: 'right', sort: 'number', fmt: v => Utils.pct(v), color: true, margin: true },
+          { key: 'receivableBalance', label: '应收余额', align: 'right', sort: 'number', fmt: v => Utils.money(v, 0) }
+        ]
+      };
+
+      function sortedRows() {
+        const rows = state.data.rows.slice();
+        const { key, dir } = state.sort;
+        if (!key) return rows;
+        return rows.sort((a, b) => {
+          const av = a[key], bv = b[key];
+          if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
+          return String(av).localeCompare(String(bv), 'zh-CN') * dir;
+        });
+      }
+
+      function renderTable() {
+        const cols = columns[state.dim];
+        const rows = sortedRows();
+        const thead = document.getElementById('reportThead');
+        thead.innerHTML = `<tr>${cols.map(c => `
+          <th class="${c.align === 'right' ? 't-right' : ''} ${c.sort ? 'sortable' : ''}" ${c.sort ? `data-sort="${c.key}"` : ''}>
+            ${c.label}${c.sort ? `<span class="sort-arrow">${state.sort.key === c.key ? (state.sort.dir === 1 ? '↑' : '↓') : '↕'}</span>` : ''}
+          </th>`).join('')}</tr>`;
+        thead.querySelectorAll('[data-sort]').forEach(th => th.addEventListener('click', () => {
+          const key = th.dataset.sort;
+          if (state.sort.key === key) state.sort.dir *= -1;
+          else state.sort = { key, dir: key === 'margin' ? 1 : -1 };
+          renderTable();
+        }));
+
+        const tbody = document.getElementById('reportTbody');
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="${cols.length}"><div class="empty"><div class="empty-title">当前筛选条件下暂无数据</div><div class="empty-desc">调整日期区间或筛选条件</div></div></td></tr>`;
+          document.getElementById('reportTfoot').innerHTML = '';
+          return;
+        }
+        tbody.innerHTML = rows.map(r => {
+          const isLoss = r.margin != null && r.margin < 0;
+          return `<tr class="${isLoss ? 'loss-row' : ''}">${cols.map(c => {
+            if (c.key === 'margin') {
+              return `<td class="t-right num" style="color:${isLoss ? 'var(--danger)' : 'var(--success)'};font-weight:600">${Utils.pct(r.margin)}</td>`;
+            }
+            if (c.key === 'share') {
+              return `<td><div class="share-bar"><div class="progress thin"><i style="width:${(r.share * 100).toFixed(0)}%;background:var(--brand-500)"></i></div><span>${(r.share * 100).toFixed(1)}%</span></div></td>`;
+            }
+            if (c.key === 'status') {
+              const cls = { '待发货': 'tag-blue', '已发货': 'tag-teal', '已完成': 'tag-green', '已取消': 'tag-gray' }[r.status] || 'tag-gray';
+              return `<td><span class="tag ${cls} no-dot">${r.status}</span></td>`;
+            }
+            if (c.key === 'product') {
+              return `<td><div class="cell-main">${Utils.esc(r.product)}</div><div class="cell-sub">${Utils.esc(r.category || '')}</div></td>`;
+            }
+            if (c.key === 'customer') {
+              return `<td><div class="cell-main">${Utils.esc(r.customer || r.product)}</div>${r.region ? `<div class="cell-sub">${Utils.esc(r.region)}</div>` : ''}</td>`;
+            }
+            if (c.key === 'no') {
+              return `<td><div class="mono fw-600" style="color:var(--ink)">${r.no}</div></td>`;
+            }
+            let val = r[c.key];
+            if (c.fmt) val = c.fmt(val);
+            const color = c.color ? (Number(r[c.key]) < 0 ? 'var(--danger)' : 'var(--ink)') : '';
+            return `<td class="${c.align === 'right' ? 't-right num' : ''}" ${color ? `style="color:${color};font-weight:600"` : ''}>${Utils.esc(val)}</td>`;
+          }).join('')}</tr>`;
+        }).join('');
+
+        const t = state.data.totals;
+        if (state.dim === 'order') {
+          document.getElementById('reportTfoot').innerHTML = `<tr>
+            <td colspan="4">筛选合计（${rows.length} 张订单）</td>
+            <td class="t-right num">${Utils.number(t.qty)}</td>
+            <td class="t-right">—</td>
+            <td class="t-right num">${Utils.money(t.revenue, 0)}</td>
+            <td class="t-right num">${Utils.money(t.cost, 0)}</td>
+            <td class="t-right num" style="color:${t.gross < 0 ? 'var(--danger)' : 'var(--success)'}">${Utils.money(t.gross, 0)}</td>
+            <td class="t-right num">${Utils.pct(t.margin)}</td>
+            <td></td>
+          </tr>`;
+        } else if (state.dim === 'product') {
+          document.getElementById('reportTfoot').innerHTML = `<tr>
+            <td colspan="2">筛选合计（${rows.length} 个款式）</td>
+            <td class="t-right num">${t.orderCount}</td>
+            <td class="t-right num">${Utils.number(t.qty)}</td>
+            <td class="t-right num">${Utils.money(t.revenue, 0)}</td>
+            <td class="t-right num">${Utils.money(t.cost, 0)}</td>
+            <td class="t-right num" title="按订单数量 × 款式单件人工归集，属内部成本，不产生对外应付">${Utils.money(t.labor, 0)}</td>
+            <td class="t-right num" style="color:${t.gross < 0 ? 'var(--danger)' : 'var(--success)'}">${Utils.money(t.gross, 0)}</td>
+            <td class="t-right num">${Utils.pct(t.margin)}</td>
+            <td class="t-right">100%</td>
+          </tr>`;
+        } else {
+          const recv = rows.reduce((s, r) => s + Number(r.receivableBalance || 0), 0);
+          document.getElementById('reportTfoot').innerHTML = `<tr>
+            <td colspan="2">筛选合计（${rows.length} 个客户）</td>
+            <td class="t-right num">${t.orderCount}</td>
+            <td class="t-right num">${Utils.number(t.qty)}</td>
+            <td class="t-right num">${Utils.money(t.revenue, 0)}</td>
+            <td class="t-right num">${Utils.money(t.cost, 0)}</td>
+            <td class="t-right num" style="color:${t.gross < 0 ? 'var(--danger)' : 'var(--success)'}">${Utils.money(t.gross, 0)}</td>
+            <td class="t-right num">${Utils.pct(t.margin)}</td>
+            <td class="t-right num" title="各客户当前应收余额相加（截至今日快照，不是本期新增应收）">${Utils.money(recv, 0)}</td>
+          </tr>`;
+        }
+      }
+
+      document.getElementById('dimTabs').addEventListener('click', e => {
+        const btn = e.target.closest('button[data-dim]');
+        if (!btn || btn.dataset.dim === state.dim) return;
+        document.querySelectorAll('#dimTabs button').forEach(b => b.classList.toggle('active', b === btn));
+        state.dim = btn.dataset.dim;
+        state.sort = { key: null, dir: -1 };
+        load().catch(err => toast(err.message, 'error'));
+      });
+
+      document.getElementById('presetBtns').addEventListener('click', e => {
+        const btn = e.target.closest('button[data-preset]');
+        if (!btn) return;
+        applyPreset(btn.dataset.preset);
+        load().catch(err => toast(err.message, 'error'));
+      });
+
+      document.getElementById('queryBtn').addEventListener('click', () => {
+        document.querySelectorAll('#presetBtns button').forEach(b => b.classList.remove('active'));
+        load().then(() => toast('报表已更新', 'success', 1400)).catch(err => toast(err.message, 'error'));
+      });
+
+      document.getElementById('exportBtn').addEventListener('click', () => {
+        const d = state.data;
+        if (!d) return;
+        const cols = columns[state.dim];
+        const headers = cols.map(c => c.label);
+        const rows = d.rows.map(r => cols.map(c => {
+          if (c.key === 'share') return (r.share * 100).toFixed(1) + '%';
+          if (c.key === 'margin') return Utils.pct(r.margin);
+          return r[c.key];
+        }));
+        // 合计行：按列定义逐个对齐，避免数字挤到错误的列下面
+        const receivableSum = d.rows.reduce((s, r) => s + Number(r.receivableBalance || 0), 0);
+        const totalRow = cols.map((c, i) => {
+          if (i === 0) return '合计';
+          switch (c.key) {
+            case 'orderCount': return d.totals.orderCount;
+            case 'qty': return d.totals.qty;
+            case 'revenue': return Math.round(d.totals.revenue);
+            case 'cost': return Math.round(d.totals.cost);
+            case 'labor': return Math.round(d.totals.labor);
+            case 'gross': return Math.round(d.totals.gross);
+            case 'margin': return Utils.pct(d.totals.margin);
+            case 'share': return '100.0%';
+            case 'receivableBalance': return Math.round(receivableSum);
+            default: return '';
+          }
+        });
+        const noteRow = cols.map((c, i) => i === 0
+          ? '说明：收入=订单成交金额；成本=四项标准成本合计（材料+人工+制造费用+委外）；其中人工分摊=订单数量×单件人工，属内部成本、不产生对外应付；毛利=收入-成本；毛利率=毛利÷收入；应收余额为截至今日的时点快照（合计行为各客户余额相加，不等于本月销售额）'
+          : '');
+        rows.push([]);
+        rows.push(totalRow);
+        rows.push([]);
+        rows.push(noteRow);
+        const names = { order: '订单利润', product: '款式利润', customer: '客户销售' };
+        const fname = `${names[state.dim]}_${d.range.from}_${d.range.to}`;
+        // 用列名推出宽度：日期列给足 14，客户/款式给宽一些，金额列 14
+        const widths = cols.map(c => {
+          if (c.key === 'date') return 14;
+          if (c.key === 'no') return 18;
+          if (c.key === 'customer' || c.key === 'product') return 26;
+          if (c.key === 'region') return 22;
+          if (c.key === 'status') return 10;
+          return 13;
+        });
+        // 统一导出规范 Excel（样式与看板一致；日期按文本写入，不会显示 ####）
+        API.exportXlsx(fname, headers, rows, widths, names[state.dim])
+          .then(() => toast('当前报表已导出（Excel）', 'success'))
+          .catch(err => toast((err && err.message) || '导出失败，请稍后重试', 'error', 3600));
+      });
+
+      document.getElementById('fromDate').addEventListener('change', () => document.querySelectorAll('#presetBtns button').forEach(b => b.classList.remove('active')));
+      document.getElementById('toDate').addEventListener('change', () => document.querySelectorAll('#presetBtns button').forEach(b => b.classList.remove('active')));
+      window.addEventListener('resize', Utils.debounce(() => chart && chart.resize(), 160));
+
+      init().catch(e => toast(e.message || '报表加载失败', 'error'));
+    })();
+  </script>
+</body>
+</html>

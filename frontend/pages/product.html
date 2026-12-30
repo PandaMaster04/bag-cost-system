@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>产品信息已迁至基础档案 · 箱包成本核算与经营决策系统</title>
+  <meta http-equiv="refresh" content="0; url=archive.html?tab=style">
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/layout.css">
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page-body">
+        <div class="page-head">
+          <div>
+            <div class="page-title">产品信息已并入基础档案</div>
+            <div class="page-desc">款式（产品）档案统一在「基础档案 / 款式档案」维护，正在为你跳转…</div>
+          </div>
+          <div class="page-actions"><a class="btn btn-primary" href="archive.html?tab=style">前往款式档案</a></div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script src="../js/mock-data.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/api-backend.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    Layout.init({ active: 'archive', title: '基础档案', roles: ['sales', 'finance', 'manager'], breadcrumb: ['基础数据', '基础档案'] });
+  </script>
+</body>
+</html>

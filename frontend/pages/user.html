@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>用户与权限 · 箱包成本核算与经营决策系统</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <style>
+    .user-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .us-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 15px 18px; box-shadow: var(--shadow-sm); }
+    .us-card .us-label { font-size: 11.5px; color: var(--muted); }
+    .us-card .us-value { font-family: var(--font-num); font-size: 24px; font-weight: 650; margin-top: 2px; }
+    .us-card .us-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+    .user-cell { display: flex; align-items: center; gap: 10px; min-width: 180px; }
+    .user-avatar { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: #fff; flex: none; background: linear-gradient(140deg, #2b8a99, #14657a); }
+    .role-matrix th, .role-matrix td { font-size: 11.5px; padding: 8px 10px; }
+    .role-matrix td.allow { color: var(--success); }
+    .role-matrix td.deny { color: var(--muted); }
+    .role-matrix td.limited { color: var(--warning); }
+    .matrix-scroll { overflow-x: auto; }
+    @media (max-width: 1000px) { .user-summary { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page-body" id="pageBody">
+        <div class="page-head">
+          <div>
+            <div class="page-title">用户与权限</div>
+            <div class="page-desc">账号、姓名、角色与状态统一维护；不同角色登录后看到的功能与数据范围不同</div>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-primary" id="newUserBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              新增用户
+            </button>
+          </div>
+        </div>
+
+        <div class="user-summary fade-up" id="userSummary">
+          <div class="us-card"><div class="skeleton" style="height:11px;width:60px"></div><div class="skeleton" style="height:26px;width:60px;margin-top:8px"></div></div>
+          <div class="us-card"><div class="skeleton" style="height:11px;width:60px"></div><div class="skeleton" style="height:26px;width:60px;margin-top:8px"></div></div>
+          <div class="us-card"><div class="skeleton" style="height:11px;width:60px"></div><div class="skeleton" style="height:26px;width:60px;margin-top:8px"></div></div>
+          <div class="us-card"><div class="skeleton" style="height:11px;width:60px"></div><div class="skeleton" style="height:26px;width:60px;margin-top:8px"></div></div>
+        </div>
+
+        <div class="mt-16 fade-up d1">
+          <div class="card" style="min-width:0">
+            <div class="toolbar">
+              <div class="input-icon search">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+                <input class="input" id="keyword" placeholder="搜索账号 / 姓名">
+              </div>
+              <button class="btn btn-sm" id="searchBtn">查询</button>
+              <span class="spacer"></span>
+              <span class="fs-12 text-muted" id="userCount">—</span>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>用户</th>
+                    <th>登录账号</th>
+                    <th class="t-center" style="width:96px">角色</th>
+                    <th class="t-center" style="width:80px">状态</th>
+                    <th>创建时间</th>
+                    <th class="t-center" style="width:170px">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="userTbody">
+                  <tr><td colspan="6"><div class="skeleton" style="height:38px;margin:8px"></div></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pagination">
+              <div class="info" id="pageInfo">—</div>
+              <div class="pager">
+                <button disabled>上一页</button>
+                <button class="active">1</button>
+                <button disabled>下一页</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card mt-16">
+            <div class="card-head">
+              <div class="card-title">角色权限矩阵<span class="sub">页面按角色显隐，操作按角色放行</span></div>
+            </div>
+            <div class="matrix-scroll">
+              <table class="table table-compact role-matrix">
+                <thead><tr><th>功能域</th><th>业务员</th><th>财务</th><th>管理者</th><th>管理员</th></tr></thead>
+                <tbody>
+                  <tr><td>用户与权限</td><td class="deny">无</td><td class="deny">无</td><td class="deny">无</td><td class="allow">新增 / 编辑 / 启停 / 重置密码</td></tr>
+                  <tr><td>业务规则参数</td><td class="deny">无</td><td class="deny">无</td><td class="allow">建议毛利率 / 红线毛利率 / 取消时限</td><td class="deny">无</td></tr>
+                  <tr><td>系统参数</td><td class="deny">无</td><td class="deny">无</td><td class="deny">无</td><td class="allow">导出上限等技术项</td></tr>
+                  <tr><td>审计日志</td><td class="deny">无</td><td class="deny">无</td><td class="deny">无</td><td class="allow">查看登录、写操作、导出留痕</td></tr>
+                  <tr><td>款式档案</td><td class="limited">查询</td><td class="allow">新增 / 修改 / 删除</td><td class="allow">可代管</td><td class="deny">无</td></tr>
+                  <tr><td>客户档案</td><td class="allow">本人客户建改查</td><td class="limited">全部只读</td><td class="limited">全部只读</td><td class="deny">无</td></tr>
+                  <tr><td>供应商档案</td><td class="deny">无</td><td class="allow">新增 / 修改 / 删除</td><td class="limited">查询</td><td class="deny">无</td></tr>
+                  <tr><td>报价管理</td><td class="allow">本人报价，超红线填理由转审批</td><td class="limited">全部只读</td><td class="allow">全部报价 + 超红线审批（通过后由业务员转单）</td><td class="deny">无</td></tr>
+                  <tr><td>订单管理</td><td class="allow">本人订单，3 天内可取消</td><td class="allow">全部订单 + 核销</td><td class="allow">全部订单 + 超期/已发货取消审批，可作废</td><td class="deny">无</td></tr>
+                  <tr><td>成本核算</td><td class="limited">按款式查询单品成本</td><td class="allow">录入 / 修改 / 删除</td><td class="limited">只读</td><td class="deny">无</td></tr>
+                  <tr><td>收款确认</td><td class="allow">本人订单提交到账申请</td><td class="allow">核销 / 驳回、登记回款</td><td class="limited">只读</td><td class="deny">无</td></tr>
+                  <tr><td>应收应付</td><td class="deny">无</td><td class="allow">台账、登记收付、生成应付</td><td class="limited">只读</td><td class="deny">无</td></tr>
+                  <tr><td>报表与看板</td><td class="limited">本月本人数据</td><td class="allow">本月全公司看板与报表</td><td class="allow">本月全公司看板与报表</td><td class="deny">无</td></tr>
+                  <tr><td>经营分析智能体</td><td class="deny">无</td><td class="deny">无</td><td class="allow">可用（问答全公司经营数据）</td><td class="deny">无</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card-body" style="padding:12px 16px;border-top:1px solid var(--line)">
+              <div class="notice notice-info" style="padding:8px 11px;font-size:11px">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r=".7" fill="currentColor"/></svg>
+                <span>权限边界：管理员只维护「系统本身」（账号、权限、审计日志、技术参数），不接触客户、供应商、成本、订单金额；经营规则（毛利率红线、指导价口径、订单取消时限）归管理者，管理员账号看不到这部分配置。任何管理员操作都会写入审计日志且不可删除。本页支持「新增用户」「编辑姓名 / 角色 / 状态」（当前登录账号不可降级或停用，防止锁死）与「重置密码」。</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="overlay" id="userOverlay"></div>
+  <div class="modal" id="userModal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="userModalTitle">新增用户</div>
+        <div class="modal-sub" id="userModalSub">一个账号只分配一个角色，角色决定可见功能与数据范围</div>
+      </div>
+      <button class="modal-close" id="userModalClose" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field">
+          <label>登录账号 <span class="req">*</span></label>
+          <input class="input" id="uUsername" placeholder="字母开头，3—20 位">
+          <div class="error-text">请输入合法账号（字母开头，3—20 位）</div>
+        </div>
+        <div class="field">
+          <label>姓名 <span class="req">*</span></label>
+          <input class="input" id="uName" placeholder="真实姓名">
+          <div class="error-text">请输入姓名</div>
+        </div>
+        <div class="field">
+          <label>角色 <span class="req">*</span></label>
+          <select class="select" id="uRole">
+            <option value="sales">业务员</option>
+            <option value="finance">财务</option>
+            <option value="manager">管理者</option>
+            <option value="admin">管理员</option>
+          </select>
+        </div>
+        <div class="field" id="uStatusField">
+          <label>账号状态 <span class="req">*</span></label>
+          <select class="select" id="uStatus">
+            <option value="1">启用</option>
+            <option value="0">停用</option>
+          </select>
+        </div>
+        <div class="field" id="uPasswordField">
+          <label>初始密码</label>
+          <input class="input" value="123456" disabled>
+          <div style="font-size:11px;color:var(--muted);margin-top:4px">编辑用户时不修改密码，密码请使用列表中的「重置密码」</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="userModalCancel" type="button">取消</button>
+      <button class="btn btn-primary" id="userSaveBtn" type="button">保存用户</button>
+    </div>
+  </div>
+
+  <script src="../js/mock-data.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/api-backend.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    (function () {
+      const ok = Layout.init({
+        active: 'user', title: '用户与权限', roles: ['admin'],
+        breadcrumb: ['系统管理', '用户与权限']
+      });
+      if (!ok) return;
+
+      const currentUser = Auth.current();
+      const roleLabels = { sales: '业务员', finance: '财务', manager: '管理者', admin: '管理员' };
+      const ROLE_TAG = { sales: 'tag-teal', finance: 'tag-blue', manager: 'tag-brass', admin: 'tag-gray' };
+      const state = { rows: [], editing: null };
+
+      const $ = id => document.getElementById(id);
+
+      async function load() {
+        const res = await API.getUsers({ keyword: $('keyword').value.trim() });
+        state.rows = res.rows;
+        renderSummary(res.summary);
+        renderTable();
+        $('userCount').textContent = `共 ${res.rows.length} 个账号`;
+        $('pageInfo').textContent = `共 ${res.rows.length} 条（单页最多显示 100 条）`;
+      }
+
+      function renderSummary(s) {
+        $('userSummary').innerHTML = `
+          <div class="us-card"><div class="us-label">账号总数</div><div class="us-value">${s.total}</div><div class="us-sub">含全部角色</div></div>
+          <div class="us-card"><div class="us-label">当前登录账号</div><div class="us-value" style="font-size:16px;margin-top:6px">${Utils.esc(currentUser.username)}</div><div class="us-sub">${Utils.esc(currentUser.name)}</div></div>
+          <div class="us-card"><div class="us-label">当前角色</div><div class="us-value" style="font-size:16px;margin-top:6px">${roleLabels[currentUser.role] || currentUser.role}</div><div class="us-sub">${currentUser.roleCode}</div></div>
+          <div class="us-card"><div class="us-label">系统角色</div><div class="us-value">4</div><div class="us-sub">业务员 / 财务 / 管理者 / 管理员</div></div>`;
+      }
+
+      function renderTable() {
+        const tbody = $('userTbody');
+        if (!state.rows.length) {
+          tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><div class="empty-title">没有匹配的账号</div><div class="empty-desc">调整搜索关键词</div></div></td></tr>`;
+          return;
+        }
+        tbody.innerHTML = state.rows.map(u => `
+          <tr>
+            <td>
+              <div class="user-cell">
+                <span class="user-avatar">${Utils.esc(u.name.slice(0, 1))}</span>
+                <span>
+                  <span class="cell-main" style="display:flex;align-items:center;gap:6px">${Utils.esc(u.name)}${String(u.id) === String(currentUser.id) ? '<span class="tag tag-teal no-dot" style="height:18px;font-size:10px">当前</span>' : ''}</span>
+                  <span class="cell-sub">ID ${Utils.esc(u.id)}</span>
+                </span>
+              </div>
+            </td>
+            <td class="mono">${Utils.esc(u.username)}</td>
+            <td class="t-center"><span class="tag ${ROLE_TAG[u.role] || 'tag-gray'} no-dot">${Utils.esc(roleLabels[u.role] || u.role || '—')}</span></td>
+            <td class="t-center">${u.status === 0 ? '<span class="tag tag-gray no-dot">停用</span>' : '<span class="tag tag-green no-dot">启用</span>'}</td>
+            <td class="num" style="font-size:12px">${Utils.esc(u.createdAt)}</td>
+            <td class="t-center">
+              <div class="row-actions" style="justify-content:center">
+                <button class="btn-link" data-edit="${u.id}">编辑</button>
+                <span class="sep"></span>
+                <button class="btn-link" data-reset="${u.id}">重置密码</button>
+              </div>
+            </td>
+          </tr>`).join('');
+
+        tbody.querySelectorAll('[data-edit]').forEach(btn => btn.addEventListener('click', () => {
+          const u = state.rows.find(x => x.id === btn.dataset.edit);
+          if (u) openModal(u);
+        }));
+
+        tbody.querySelectorAll('[data-reset]').forEach(btn => btn.addEventListener('click', async () => {
+          const u = state.rows.find(x => x.id === btn.dataset.reset);
+          if (!u) return;
+          let tip = '';
+          let pw = null;
+          for (;;) {
+            const v = await UI.prompt({
+              title: '重置登录密码',
+              sub: tip || `用户 ${u.name}（${u.username}）· 6-20 位，字母/数字/符号均可`,
+              label: '新密码',
+              placeholder: '输入要给该用户设置的新密码',
+              required: true,
+              maxlength: 20,
+              okText: '确认重置',
+              danger: true,
+              error: tip
+            });
+            if (v === null) return;
+            const p = String(v).trim();
+            if (p.length >= 6 && p.length <= 20) { pw = p; break; }
+            tip = '密码需为 6-20 位，请重新输入';
+            toast(tip, 'error', 2600);
+          }
+          try {
+            await API.resetPassword(u.id, pw);
+            toast(`已将 ${u.name} 的密码重置为新设定值，请通知其妥善保管`, 'success', 3200);
+          } catch (e) { toast(e.message, 'error'); }
+        }));
+      }
+
+      function openModal(user) {
+        state.editing = user || null;
+        const editing = !!user;
+        $('userModalTitle').textContent = editing ? '编辑用户' : '新增用户';
+        $('userModalSub').textContent = editing
+          ? '修改姓名、角色与账号状态；登录账号不可改，密码请使用列表「重置密码」'
+          : '一个账号只分配一个角色，角色决定可见功能与数据范围';
+        $('userSaveBtn').textContent = editing ? '保存修改' : '保存用户';
+
+        $('uUsername').value = editing ? user.username : '';
+        $('uName').value = editing ? user.name : '';
+        $('uRole').value = editing ? (user.role || 'sales') : 'sales';
+        $('uStatus').value = editing ? String(user.status == null ? 1 : user.status) : '1';
+
+        // 编辑态：账号名不可改、不处理密码、可改状态；新增态：账号可填、显示初始密码提示，状态默认启用
+        $('uUsername').disabled = editing;
+        $('uPasswordField').style.display = editing ? 'none' : '';
+        $('uStatusField').style.display = editing ? '' : 'none';
+
+        // 管理员自我保护（前端同步禁用，后端 /user/update 仍会强制校验）
+        const isSelf = editing && String(user.id) === String(currentUser.id);
+        $('uRole').disabled = !!isSelf;
+        $('uStatus').disabled = !!isSelf;
+
+        ['uUsername', 'uName'].forEach(k => $(k).closest('.field').classList.remove('has-error'));
+        $('userOverlay').classList.add('open');
+        $('userModal').classList.add('open');
+        setTimeout(() => $('uName').focus(), 120);
+      }
+
+      function closeModal() {
+        $('userOverlay').classList.remove('open');
+        $('userModal').classList.remove('open');
+        state.editing = null;
+      }
+
+      async function saveUser() {
+        const editing = !!state.editing;
+        const payload = {
+          username: $('uUsername').value.trim(),
+          name: $('uName').value.trim(),
+          role: $('uRole').value,
+          status: $('uStatus').value,
+          password: '123456'
+        };
+        ['uUsername', 'uName'].forEach(k => $(k).closest('.field').classList.remove('has-error'));
+        let bad = false;
+        if (!editing && !/^[a-zA-Z][a-zA-Z0-9_]{2,19}$/.test(payload.username)) { $('uUsername').closest('.field').classList.add('has-error'); bad = true; }
+        if (!payload.name) { $('uName').closest('.field').classList.add('has-error'); bad = true; }
+        if (bad) return;
+
+        const btn = $('userSaveBtn');
+        btn.disabled = true; btn.textContent = '保存中…';
+        try {
+          if (editing) {
+            await API.updateUser({
+              id: state.editing.id,
+              name: payload.name,
+              role: payload.role,
+              status: Number(payload.status)
+            });
+            toast('用户资料已更新', 'success');
+          } else {
+            await API.saveUser(payload);
+            toast('用户已创建，初始密码 123456', 'success');
+          }
+          closeModal();
+          await load();
+        } catch (e) {
+          toast(e.message, 'error', 3400);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = editing ? '保存修改' : '保存用户';
+        }
+      }
+
+      $('newUserBtn').addEventListener('click', () => openModal(null));
+      $('userModalClose').addEventListener('click', closeModal);
+      $('userModalCancel').addEventListener('click', closeModal);
+      $('userOverlay').addEventListener('click', closeModal);
+      $('userSaveBtn').addEventListener('click', saveUser);
+      $('searchBtn').addEventListener('click', () => load().catch(e => toast(e.message, 'error')));
+      $('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') load().catch(err => toast(err.message, 'error')); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+      load().catch(e => toast(e.message || '用户数据加载失败', 'error'));
+    })();
+  </script>
+</body>
+</html>

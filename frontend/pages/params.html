@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>系统参数 · 箱包成本核算与经营决策系统</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <style>
+    .param-list { display: grid; gap: 14px; }
+    .param-row { display: grid; grid-template-columns: 1fr 220px 110px; gap: 18px; align-items: center; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+    .param-name { font-size: 13.5px; font-weight: 620; }
+    .param-desc { font-size: 11.5px; color: var(--muted); margin-top: 4px; line-height: 1.6; }
+    .param-key { font-size: 10.5px; color: var(--muted); font-family: var(--font-num); margin-top: 6px; }
+    .param-input { width: 100%; }
+    .param-unit { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+    @media (max-width: 900px) { .param-row { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page-body" id="pageBody">
+        <div class="page-head">
+          <div>
+            <div class="page-title">参数配置</div>
+            <div class="page-desc">经营规则（毛利率红线、订单取消时限）由管理者设定，系统参数（导出上限等）由管理员维护；两类参数互不越权，改动全部记入审计日志</div>
+          </div>
+          <div class="page-actions">
+            <button class="btn" id="reloadBtn">重新读取</button>
+          </div>
+        </div>
+
+        <div class="notice notice-info" id="authNotice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r=".7" fill="currentColor"/></svg>
+          <span id="authNoticeText">毛利率请填百分数（30 = 30%）；红线毛利率不能高于建议毛利率，否则报价红线失去意义。</span>
+        </div>
+
+        <div class="card mt-16 fade-up d1" id="bizCard" style="display:none">
+          <div class="card-head">
+            <div class="card-title">业务规则参数<span class="sub" id="bizSub">决定报价授权与订单时效</span></div>
+          </div>
+          <div class="card-body">
+            <div class="param-list" id="bizList">
+              <div class="param-row"><div><div class="skeleton" style="height:13px;width:120px"></div></div><div class="skeleton" style="height:34px"></div><div></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-16 fade-up d2" id="sysCard" style="display:none">
+          <div class="card-head">
+            <div class="card-title">系统参数<span class="sub" id="sysSub">不影响经营口径的技术配置</span></div>
+          </div>
+          <div class="card-body">
+            <div class="param-list" id="sysList"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="../js/api.js"></script>
+  <script src="../js/api-backend.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    (function () {
+      const ok = Layout.init({
+        active: 'params', title: '参数配置', roles: ['admin', 'manager'],
+        breadcrumb: ['系统管理', '参数配置']
+      });
+      if (!ok) return;
+
+      const $ = id => document.getElementById(id);
+      const me = Auth.current();
+      const role = me ? me.role : '';
+
+      function unitHint(p) {
+        if (p.unit === 'percent') return `填百分数，如 30 表示 30% · 默认 ${(Number(p.default) * 100).toFixed(0)}%`;
+        if (p.unit === 'day') return `填整数天数 · 默认 ${p.default} 天`;
+        return `填整数行数 · 默认 ${Number(p.default).toLocaleString('zh-CN')} 行`;
+      }
+
+      function renderRow(p) {
+        const isPct = p.unit === 'percent';
+        const shown = isPct ? (Number(p.value) * 100).toFixed(0) : Number(p.value);
+        const ro = p.editable ? '' : 'disabled';
+        return `
+          <div class="param-row" data-key="${p.key}">
+            <div>
+              <div class="param-name">${Utils.esc(p.name)}</div>
+              <div class="param-desc">${Utils.esc(p.desc || '')}</div>
+              <div class="param-key">${p.update_time ? '上次修改 ' + p.update_time : '默认值，未修改过'}</div>
+            </div>
+            <div>
+              <input class="input param-input" data-input="${p.key}" type="number" step="1" min="0" value="${shown}" ${ro}>
+              <div class="param-unit">${unitHint(p)}</div>
+            </div>
+            <div class="t-right">
+              ${p.editable
+                ? `<button class="btn btn-sm btn-primary" data-save="${p.key}">保存</button>`
+                : '<span class="tag tag-gray no-dot">只读</span>'}
+            </div>
+          </div>`;
+      }
+
+      async function load() {
+        let rows = [];
+        try {
+          rows = await API.getSysParams();
+        } catch (e) {
+          toast(e.message || '参数读取失败', 'error', 3600);
+          return;
+        }
+        // 后端只下发当前角色负责的那一组，页面据此决定显示哪一栏
+        const biz = rows.filter(r => r.group !== 'system');
+        const sys = rows.filter(r => r.group === 'system');
+        const bizCard = $('bizCard'), sysCard = $('sysCard');
+        bizCard.style.display = biz.length ? '' : 'none';
+        sysCard.style.display = sys.length ? '' : 'none';
+        $('bizList').innerHTML = biz.map(renderRow).join('');
+        $('sysList').innerHTML = sys.map(renderRow).join('');
+
+        $('bizSub').textContent = '由你设定，改动即时生效并记入审计日志';
+        $('sysSub').textContent = '由你维护，仅影响技术行为';
+        $('authNoticeText').textContent = role === 'manager'
+          ? '毛利率请填百分数（30 = 30%）；红线毛利率不能高于建议毛利率。业务规则的调整会写入审计日志。'
+          : '这里只放系统级技术参数（导出上限等）。毛利率红线、指导价口径、订单取消时限属于经营规则，由管理者维护，不在此页出现。';
+
+        document.querySelectorAll('[data-save]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const key = btn.dataset.save;
+            const meta = rows.find(r => r.key === key) || {};
+            const raw = document.querySelector(`[data-input="${key}"]`).value;
+            if (raw === '' || isNaN(Number(raw))) return toast('请填写有效数字', 'error');
+            let value = Number(raw);
+            if (meta.unit === 'percent') value = value / 100;
+            btn.disabled = true;
+            try {
+              await API.saveSysParam(key, value);
+              toast('已保存，立即生效', 'success');
+              load();
+            } catch (e) {
+              toast(e.message || '保存失败', 'error', 4200);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+      }
+
+      $('reloadBtn').addEventListener('click', () => load());
+      load();
+    })();
+  </script>
+</body>
+</html>

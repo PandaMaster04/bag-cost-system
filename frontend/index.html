@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登录 · 箱包成本核算与经营决策系统</title>
+  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <style>
+    .login-body { display: flex; min-height: 100vh; background: #f2f6f7; }
+    .login-main {
+      flex: 1; width: 100%; min-height: 100vh; padding: 24px 16px;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(900px 480px at 50% -10%, #e8f1f3 0%, #f2f6f7 60%);
+    }
+    .login-card {
+      width: min(338px, 100%); margin: auto; background: #fff; border: 1px solid var(--line);
+      border-radius: 14px; padding: 24px 26px; box-shadow: 0 14px 36px rgba(15, 42, 55, .07);
+    }
+    .login-logo {
+      display: flex; align-items: center; gap: 8px;
+      padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--line);
+    }
+    .login-logo .brand-mark { width: 32px; height: 32px; border-radius: 9px; }
+    .login-logo .brand-mark svg { width: 18px; height: 18px; }
+    .login-logo .bn { font-size: 12.5px; font-weight: 650; color: var(--ink); }
+    .login-logo .bs, .login-security { display: none; }
+    .login-card .lc-title { font-size: 19px; }
+    .login-card .lc-sub { font-size: 12px; margin-top: 4px; }
+    .login-form { margin-top: 16px; gap: 12px; }
+    .login-form .field > label { font-size: 12px; }
+    .login-form .input { height: 39px; font-size: 13px; border-radius: 8px; }
+    .login-form .input-icon svg { width: 15px; height: 15px; left: 12px; }
+    .login-form .input-icon .input { padding-left: 36px; }
+    .login-row .check { font-size: 11.5px; }
+    .login-row .btn-link { font-size: 11.5px; }
+    .login-btn { height: 39px; font-size: 13.5px; border-radius: 8px; margin-top: 0; }
+    .login-divider { margin: 16px 0 11px; font-size: 10.5px; gap: 8px; }
+    .demo-grid { gap: 6px; }
+    .demo-account { padding: 7px 9px; border-radius: 8px; }
+    .demo-account .da-role { font-size: 11px; }
+    .demo-account .da-id { font-size: 10px; }
+    .login-security { margin-top: 12px; font-size: 10px; gap: 5px; justify-content: center; }
+    .login-security svg { width: 12px; height: 12px; }
+    .api-config { margin-top: 10px; font-size: 10.5px; color: var(--muted); }
+    .api-config summary { cursor: pointer; user-select: none; }
+    .api-config .api-fields { display: grid; gap: 6px; margin-top: 8px; }
+    .api-config .input { height: 30px; font-size: 11px; }
+    .api-config .check { font-size: 11px; }
+    .api-config .api-note { font-size: 10px; line-height: 1.5; color: var(--muted); }
+    @media (max-width: 480px) { .login-card { padding: 20px 18px; } }
+  </style>
+</head>
+<body>
+  <div class="login-body">
+    <main class="login-main">
+      <div class="login-card">
+        <div class="login-logo">
+          <div>
+            <div class="bn">箱包成本核算与经营决策系统</div>
+            <div class="bs">BAG COST &amp; DECISION SYSTEM</div>
+          </div>
+        </div>
+        <div class="lc-title">欢迎登录</div>
+        <div class="lc-sub">请使用系统分配的账号进入工作台</div>
+
+        <form class="login-form" id="loginForm" novalidate>
+          <div class="field" id="fieldAccount">
+            <label for="account">登录账号</label>
+            <div class="input-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>
+              <input class="input" id="account" autocomplete="username" placeholder="请输入账号，例如 sales01">
+            </div>
+            <div class="error-text">请输入登录账号</div>
+          </div>
+
+          <div class="field" id="fieldPassword">
+            <label for="password">登录密码</label>
+            <div class="input-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2"/></svg>
+              <input class="input" id="password" type="password" autocomplete="current-password" placeholder="测试账号统一密码 123456">
+            </div>
+            <div class="error-text">请输入登录密码</div>
+          </div>
+
+          <div class="login-row">
+            <label class="check"><input type="checkbox" id="remember" checked>记住登录状态</label>
+            <button type="button" class="btn-link" id="forgotBtn">忘记密码？</button>
+          </div>
+
+          <div class="login-error" id="loginError">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="7.5" x2="12" y2="13"/><circle cx="12" cy="16.5" r=".7" fill="currentColor"/></svg>
+            <span id="loginErrorText"></span>
+          </div>
+
+          <button class="btn btn-primary btn-lg btn-block login-btn" id="loginBtn" type="submit">登 录</button>
+        </form>
+
+        <div class="login-divider">测试账号 · 点击自动填入</div>
+        <div class="demo-grid" id="demoGrid">
+          <button type="button" class="demo-account" data-user="sales"><span class="da-role">业务员</span><span class="da-id">sales01 / 123456</span></button>
+          <button type="button" class="demo-account" data-user="finance"><span class="da-role">财务</span><span class="da-id">fin01 / 123456</span></button>
+          <button type="button" class="demo-account" data-user="manager"><span class="da-role">管理者</span><span class="da-id">mgr01 / 123456</span></button>
+          <button type="button" class="demo-account" data-user="admin"><span class="da-role">系统管理员</span><span class="da-id">admin / 123456</span></button>
+        </div>
+
+        <details class="api-config">
+          <summary>服务器地址设置</summary>
+          <div class="api-fields">
+            <label>服务器地址
+              <input class="input" id="apiBase" placeholder="http://127.0.0.1:5000">
+            </label>
+            <div class="api-note" id="apiNote"></div>
+          </div>
+        </details>
+
+        <div class="login-security">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.4-3 7.4-7 9-4-1.6-7-4.6-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+          <span>登录态有效期 2 小时 · 会话 30 分钟无操作自动退出</span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/mock-data.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/api-backend.js"></script>
+  <script>
+    (function () {
+      // 已登录则直接进入对应工作台
+      if (Auth.isLoggedIn()) {
+        const u = Auth.current();
+        if (u) {
+          location.replace(Auth.homeFor(u.role));
+          return;
+        }
+      }
+
+      const form = document.getElementById('loginForm');
+      const account = document.getElementById('account');
+      const password = document.getElementById('password');
+      const remember = document.getElementById('remember');
+      const btn = document.getElementById('loginBtn');
+      const errBox = document.getElementById('loginError');
+      const errText = document.getElementById('loginErrorText');
+      const fieldAccount = document.getElementById('fieldAccount');
+      const fieldPassword = document.getElementById('fieldPassword');
+      const apiBase = document.getElementById('apiBase');
+      const apiNote = document.getElementById('apiNote');
+
+      function updateApiUi() {
+        document.querySelectorAll('.demo-account').forEach(el => {
+          const idEl = el.querySelector('.da-id');
+          if (idEl) idEl.textContent = API_CONFIG.credential(el.dataset.user) + ' / 123456';
+        });
+        apiNote.textContent = `当前服务器地址：${API_CONFIG.baseURL || '与本页面同源'}；如服务器 IP 变化，修改上方地址后重新登录。`;
+      }
+
+      apiBase.value = API_CONFIG.baseURL;
+      updateApiUi();
+      apiBase.addEventListener('change', () => {
+        API_CONFIG.baseURL = apiBase.value;
+        updateApiUi();
+      });
+
+      function hideError() {
+        errBox.classList.remove('show');
+        fieldAccount.classList.remove('has-error');
+        fieldPassword.classList.remove('has-error');
+      }
+
+      function showError(msg) {
+        errText.textContent = msg;
+        errBox.classList.add('show');
+      }
+
+      document.getElementById('demoGrid').addEventListener('click', e => {
+        const btnEl = e.target.closest('.demo-account');
+        if (!btnEl) return;
+        account.value = API_CONFIG.credential(btnEl.dataset.user);
+        password.value = '123456';
+        hideError();
+        account.focus();
+      });
+
+      document.getElementById('forgotBtn').addEventListener('click', () => {
+        toast('测试账号密码统一为 123456；正式账号请联系管理员重置', 'info', 3200);
+      });
+
+      [account, password].forEach(el => el.addEventListener('input', hideError));
+
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        hideError();
+        const a = account.value.trim();
+        const p = password.value;
+        let bad = false;
+        if (!a) { fieldAccount.classList.add('has-error'); bad = true; }
+        if (!p) { fieldPassword.classList.add('has-error'); bad = true; }
+        if (bad) { showError('请填写完整的账号与密码'); return; }
+
+        API_CONFIG.baseURL = apiBase.value;
+        btn.disabled = true;
+        btn.textContent = '登录中…';
+        Auth.login(a, p, remember.checked).then(data => {
+          toast(`欢迎回来，${data.user.name}`, 'success', 1200);
+          setTimeout(() => location.href = Auth.homeFor(data.user.role), 420);
+        }).catch(err => {
+          showError(err.message || '登录失败，请稍后重试');
+          btn.disabled = false;
+          btn.textContent = '登 录';
+          password.select();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

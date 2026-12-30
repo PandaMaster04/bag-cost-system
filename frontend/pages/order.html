@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>订单管理 · 箱包成本核算与经营决策系统</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <style>
+    .order-no { font-family: var(--font-num); font-weight: 600; color: var(--ink); }
+    .desc-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 18px; }
+    .desc-item { display: flex; gap: 8px; font-size: 12.5px; line-height: 1.6; }
+    .desc-item .k { color: var(--muted); flex: none; width: 78px; }
+    .desc-item .v { color: var(--ink); word-break: break-all; }
+    .desc-item.span-2 { grid-column: 1 / -1; }
+    .rec-table th, .rec-table td { font-size: 12px; padding: 8px 10px; }
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .filter-bar .input, .filter-bar .select { width: auto; min-width: 132px; height: 36px; font-size: 12.5px; }
+    .check-line { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; user-select: none; }
+    .check-line input { width: 15px; height: 15px; }
+    @media (max-width: 900px) { .desc-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page-body" id="pageBody">
+        <div class="page-head">
+          <div>
+            <div class="page-title">订单管理</div>
+            <div class="page-desc">订单统一由报价单转单生成；下单 3 天内且未发货可业务员直接取消，超过 3 天或已发货需提交管理者审批，批准后才真正取消</div>
+          </div>
+          <div class="page-actions">
+            <button class="btn" id="overdueBtn" style="display:none">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+              <span id="overdueBtnText">逾期预警</span>
+            </button>
+            <button class="btn" id="refreshBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>
+              刷新
+            </button>
+            <button class="btn" id="exportBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+              导出 Excel
+            </button>
+          </div>
+        </div>
+
+        <div class="kpi-grid fade-up" id="kpiGrid" style="grid-template-columns:repeat(4,1fr)"></div>
+
+        <div class="card mt-16 fade-up d1" id="cancelPendingCard" style="display:none">
+          <div class="card-head">
+            <div class="card-title">订单取消待审批<span class="sub">超 3 天或已发货的订单，业务员提交取消申请 · 批准后订单置「已取消」，关联报价回退为「已确认」</span></div>
+            <span class="tag tag-amber no-dot" id="cancelPendingCount">—</span>
+          </div>
+          <div class="card-body" style="padding:8px 12px 12px">
+            <div class="table-wrap">
+              <table class="table table-compact">
+                <thead><tr><th style="white-space:nowrap">订单号 / 客户</th><th class="t-right" style="white-space:nowrap">订单金额</th><th style="white-space:nowrap">当前状态</th><th>取消原因</th><th style="white-space:nowrap">申请时间</th><th class="t-center" style="width:110px;white-space:nowrap">操作</th></tr></thead>
+                <tbody id="cancelPendingTbody"><tr><td colspan="7"><div class="empty"><div class="empty-desc">加载中…</div></div></td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-16 fade-up d1">
+          <div class="toolbar">
+            <div class="filter-bar">
+              <div class="input-icon search">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+                <input class="input" id="keyword" placeholder="搜索订单号 / 客户 / 款式 / 备注">
+              </div>
+              <div class="segmented" id="dateSeg" title="按下单日期筛选">
+                <button type="button" data-range="month" class="active">本月</button>
+                <button type="button" data-range="last">上月</button>
+                <button type="button" data-range="all">全部</button>
+              </div>
+              <input class="input" id="fDateFrom" type="date" title="下单日期（起）">
+              <span class="fs-12 text-muted" id="fDateSep">至</span>
+              <input class="input" id="fDateTo" type="date" title="下单日期（止）">
+              <select class="select" id="fCustomer"><option value="">全部客户</option></select>
+              <select class="select" id="fPayStatus">
+                <option value="">全部付款状态</option>
+                <option value="未收款">未收款</option>
+                <option value="部分收款">部分收款</option>
+                <option value="已收款">已收款</option>
+              </select>
+              <select class="select" id="fOrderStatus">
+                <option value="">全部订单状态</option>
+                <option value="待发货">待发货</option>
+                <option value="已发货">已发货</option>
+                <option value="已完成">已完成</option>
+                <option value="已取消">已取消</option>
+              </select>
+              <label class="check-line"><input type="checkbox" id="fIncludeCancel">包含已取消</label>
+              <label class="check-line" id="fApprovalWrap" style="display:none"><input type="checkbox" id="fApprovalOnly">仅看待审批</label>
+              <button class="btn btn-sm" id="searchBtn">查询</button>
+              <button class="btn btn-sm btn-ghost" id="resetBtn">重置</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="table" style="min-width:1080px">
+              <thead>
+                <tr id="orderHeadRow">
+                  <th>订单号</th><th>客户</th><th>款式</th><th class="t-center">数量</th>
+                  <th class="t-right">单价</th><th class="t-right">金额</th><th>下单日期</th><th>到期日</th><th>业务员</th>
+                  <th class="t-center">付款</th><th class="t-center">状态</th><th class="t-center" style="width:170px">操作</th>
+                </tr>
+              </thead>
+              <tbody id="orderTbody">
+                <tr><td colspan="11"><div class="skeleton" style="height:38px;margin:8px"></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <div class="info" id="pageInfo">—</div>
+            <div class="pager">
+              <button class="btn btn-sm" id="prevPage">上一页</button>
+              <button class="btn btn-sm" id="nextPage">下一页</button>
+            </div>
+          </div>
+
+          <!-- 订单详情：点「详情」从右侧滑出，关闭后回到列表 -->
+          <aside class="drawer" id="detailDrawer" style="width:min(560px,calc(100vw - 40px))">
+            <div class="drawer-head">
+              <div>
+                <div class="modal-title" id="drawerTitle">订单详情</div>
+                <div class="modal-sub" id="drawerSub">—</div>
+              </div>
+              <button class="modal-close" id="drawerClose" type="button" aria-label="关闭">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+              </button>
+            </div>
+            <div class="drawer-body" id="drawerBody"></div>
+            <div class="drawer-foot" id="drawerFoot"></div>
+          </aside>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- 新建 / 编辑订单 -->
+  <div class="overlay" id="orderOverlay"></div>
+  <div class="modal modal-lg" id="orderModal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="orderModalTitle">新建订单</div>
+        <div class="modal-sub">订单号、下单日期与到期日自动生成；金额 = 单价 × 数量</div>
+      </div>
+      <button class="modal-close" id="orderModalClose" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field" id="fldCustomer">
+          <label>客户 <span class="req">*</span></label>
+          <select class="select" id="oCustomer"></select>
+          <div class="error-text">请选择客户（业务员仅能选择本人客户）</div>
+        </div>
+        <div class="field" id="fldStyle">
+          <label>款式 <span class="req">*</span></label>
+          <select class="select" id="oStyle"></select>
+          <div class="error-text">请选择款式</div>
+        </div>
+        <div class="field">
+          <label>数量 <span class="req">*</span></label>
+          <input class="input" id="oQty" type="number" min="1" step="1" placeholder="例如 1000">
+          <div class="error-text">数量需为大于 0 的整数</div>
+        </div>
+        <div class="field">
+          <label>单价（元） <span class="req">*</span></label>
+          <input class="input" id="oPrice" type="number" min="0.01" step="0.01" placeholder="例如 78.00">
+          <div class="error-text">单价需大于 0</div>
+        </div>
+        <div class="field span-2">
+          <label>备注</label>
+          <textarea class="textarea" id="oRemark" placeholder="选填，工艺 / 包装 / 付款条件等"></textarea>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="orderCancel" type="button">取消</button>
+      <button class="btn btn-primary" id="orderSave" type="button">保存订单</button>
+    </div>
+  </div>
+
+  <!-- 状态流转 -->
+  <div class="overlay" id="statusOverlay"></div>
+  <div class="modal" id="statusModal" role="dialog" aria-modal="true" style="width:min(420px,calc(100vw - 40px))">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">更新订单状态</div>
+        <div class="modal-sub" id="statusSub">—</div>
+      </div>
+      <button class="modal-close" id="statusClose" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>目标状态（取消订单请使用「取消」操作）</label>
+        <select class="select" id="stStatus">
+          <option value="待发货">待发货</option>
+          <option value="已发货">已发货</option>
+          <option value="已完成">已完成</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="statusCancel" type="button">取消</button>
+      <button class="btn btn-primary" id="statusSave" type="button">确认更新</button>
+    </div>
+  </div>
+
+  <!-- 订单详情已改为列表内联展开（见列表下方 #detailDrawer），不再使用覆盖式抽屉 -->
+
+  <script src="../js/mock-data.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/api-backend.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    (function () {
+      const ok = Layout.init({
+        active: 'order', title: '订单管理', roles: ['sales', 'finance', 'manager'],
+        breadcrumb: ['业务管理', '订单管理']
+      });
+      if (!ok) return;
+
+      const me = Auth.current();
+      const isSales = me.role === 'sales';
+      const isManager = me.role === 'manager';
+      // /api/order/overdue 后端仅放行 FINANCE/MANAGER（ADMIN 也不在内），按钮按真实权限显隐
+      const canOverdue = me.role === 'finance' || me.role === 'manager';
+      const $ = id => document.getElementById(id);
+
+      const PAY_TAG = { '未收款': 'tag-red', '部分收款': 'tag-amber', '已收款': 'tag-green' };
+      const ORD_TAG = { '待发货': 'tag-amber', '已发货': 'tag-blue', '已完成': 'tag-green', '已取消': 'tag-gray', '逾期': 'tag-red' };
+      const ORD_STATUSES = ['待发货', '已发货', '已完成'];
+
+      // 可取消时限：下单日起 N 天内可取消（超期视为已投产）；与后端 config.ORDER_CANCEL_DAYS 保持一致
+      const CANCEL_DAYS = 3;
+      // 待发货且未超期 → 业务员直接取消；超期或已发货 → 提交管理者审批；已完成不可取消
+      function cancelDaysLeft(o) {
+        const raw = String(o.date || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return 0;
+        const start = new Date(raw + 'T00:00:00');
+        if (isNaN(start.getTime())) return 0;
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const used = Math.floor((today - start) / 86400000);
+        return CANCEL_DAYS - used;
+      }
+      function needCancelApproval(o) {
+        return o.status === '已发货' || cancelDaysLeft(o) < 0;
+      }
+      function canCancelOrder(o) {
+        return o.status === '待发货' || o.status === '已发货';
+      }
+
+      // 订单视图 / 逾期视图两套表头（切换时替换 #orderHeadRow）
+      const ORDER_HEAD = `<th>订单号</th><th>客户</th><th>款式</th><th class="t-center">数量</th>
+                  <th class="t-right">单价</th><th class="t-right">金额</th><th>下单日期</th><th>到期日</th><th>业务员</th>
+                  <th class="t-center">付款</th><th class="t-center">状态</th><th class="t-center" style="width:170px">操作</th>`;
+      const OVERDUE_HEAD = `<th>订单号</th><th>客户</th><th>款式</th><th class="t-right">订单金额</th>
+                  <th class="t-right">已回款</th><th class="t-right">应收余额</th><th>到期日</th>
+                  <th class="t-center">逾期天数</th><th class="t-center">付款</th><th class="t-center" style="width:150px">操作</th>`;
+
+      const state = {
+        rows: [], filtered: [], page: 1, pageSize: 10,
+        customers: [], styles: [],
+        filters: { keyword: '', cusId: '', payStatus: '', orderStatus: '', includeCancel: false, approvalOnly: false, startDate: '', endDate: '' },
+        editing: null, statusTarget: null, detailRow: null,
+        view: 'orders',
+        overdue: { rows: [], total: 0, amount: 0 }
+      };
+
+      /* ---------- 数据加载 ---------- */
+      async function loadMeta() {
+        const [cs, ss] = await Promise.all([
+          API.listCustomers().catch(() => []),
+          API.listStyles().catch(() => [])
+        ]);
+        state.customers = cs || [];
+        state.styles = ss || [];
+        fillSelects();
+      }
+      function fillSelects() {
+        $('fCustomer').innerHTML = '<option value="">全部客户</option>' +
+          state.customers.map(c => `<option value="${Utils.esc(c.id)}">${Utils.esc(c.name)}</option>`).join('');
+        $('oCustomer').innerHTML = '<option value="">请选择客户</option>' +
+          state.customers.map(c => `<option value="${Utils.esc(c.id)}">${Utils.esc(c.name)}</option>`).join('');
+        $('oStyle').innerHTML = '<option value="">请选择款式</option>' +
+          state.styles.map(s => `<option value="${Utils.esc(s.id)}">${Utils.esc(s.name)}（${Utils.esc(s.code)}）</option>`).join('');
+      }
+      async function load() {
+        const res = await API.getOrders({
+          cusId: state.filters.cusId,
+          payStatus: state.filters.payStatus,
+          includeCancel: state.filters.includeCancel || state.filters.orderStatus === '已取消'
+        }, 1, 100);
+        state.rows = res.rows || [];
+        applyFilter();
+        renderKpi();
+        loadCancelPending();
+      }
+
+      /* ---------- 顶部「订单取消待审批」清单（仅管理者） ---------- */
+      async function loadCancelPending() {
+        const card = $('cancelPendingCard');
+        if (!card) return;
+        if (!isManager) { card.style.display = 'none'; return; }
+        let rows = [];
+        try {
+          const d = await API.getApprovalPending();
+          rows = d.orders || [];
+        } catch (e) { rows = []; }
+        if (!rows.length) { card.style.display = 'none'; return; }
+        card.style.display = '';
+        $('cancelPendingCount').textContent = `${rows.length} 单待审批`;
+        $('cancelPendingTbody').innerHTML = rows.map(r => `
+          <tr>
+            <td><div class="mono" style="white-space:nowrap">${Utils.esc(r.order_no || '')}</div><div class="fs-12 text-muted">${Utils.esc(r.cus_name || '—')}</div></td>
+            <td class="t-right" style="white-space:nowrap">${Utils.money(r.order_amount)}</td>
+            <td style="white-space:nowrap">${Utils.esc(r.order_status || '—')}</td>
+            <td class="fs-12">${Utils.esc(r.cancel_reason || '—')}</td>
+            <td class="fs-12 text-muted" style="white-space:nowrap">${Utils.esc(r.cancel_apply_time || '—')}</td>
+            <td class="t-center">
+              <button class="btn-link" data-cancel-approve="${r.order_id}">处理</button>
+            </td>
+          </tr>`).join('');
+        $('cancelPendingTbody').querySelectorAll('[data-cancel-approve]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.cancelApprove;
+            const row = rows.find(x => String(x.order_id) === String(id)) || {};
+            doCancelApprove({
+              id: row.order_id,
+              no: row.order_no,
+              status: row.order_status,
+              cancelReason: row.cancel_reason
+            });
+          });
+        });
+      }
+      function applyFilter() {
+        const kw = state.filters.keyword.trim().toLowerCase();
+        const from = state.filters.startDate || '';
+        const to = state.filters.endDate || '';
+        state.filtered = state.rows.filter(o => {
+          // 时间筛选：按下单日期（YYYY-MM-DD 字符串比较，等价于日期比较）
+          const d = String(o.date || '').slice(0, 10);
+          if (from && d && d < from) return false;
+          if (to && d && d > to) return false;
+          if (state.filters.approvalOnly && o.cancelApplyStatus !== '待审批') return false;
+          if (state.filters.orderStatus && o.status !== state.filters.orderStatus) return false;
+          if (kw) {
+            const hay = `${o.no} ${o.customerName} ${o.styleName} ${o.salesmanName || ''} ${o.remark || ''}`.toLowerCase();
+            if (!hay.includes(kw)) return false;
+          }
+          return true;
+        });
+        state.page = 1;
+        renderTable();
+      }
+
+      /* 时间快捷区间：本月 / 上月 / 全部（默认本月） */
+      function monthRange(offset) {
+        const now = new Date();
+        const first = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+        const last = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0);
+        const fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        return { from: fmt(first), to: fmt(last) };
+      }
+      function setDateRange(kind) {
+        const seg = $('dateSeg');
+        if (seg) [...seg.querySelectorAll('button')].forEach(b => b.classList.toggle('active', b.dataset.range === kind));
+        if (kind === 'all') {
+          $('fDateFrom').value = ''; $('fDateTo').value = '';
+        } else {
+          const r = monthRange(kind === 'last' ? -1 : 0);
+          $('fDateFrom').value = r.from; $('fDateTo').value = r.to;
+        }
+      }
+      function readDateRange() {
+        state.filters.startDate = $('fDateFrom').value || '';
+        state.filters.endDate = $('fDateTo').value || '';
+      }
+      function renderKpi() {
+        const rows = state.filtered;
+        const amount = rows.reduce((s, o) => s + Number(o.revenue || 0), 0);
+        const cnt = rows.length;
+        const shipping = rows.filter(o => o.status === '待发货' || o.status === '已发货').length;
+        const done = rows.filter(o => o.status === '已完成').length;
+        const cancel = rows.filter(o => o.status === '已取消').length;
+        $('kpiGrid').innerHTML = [
+          ['订单总数', cnt, '当前筛选结果', 'kpi-accent'],
+          ['订单总额', Utils.money(amount), '成交金额合计', 'kpi-brass'],
+          ['进行中', shipping, '待发货 / 已发货', 'kpi-accent'],
+          ['已完成 / 已取消', `${done} / ${cancel}`, '状态分布', 'kpi-danger']
+        ].map(k => `<div class="kpi ${k[3]}"><div class="kpi-label">${k[0]}</div><div class="kpi-value">${k[1]}</div><div class="kpi-meta">${k[2]}</div></div>`).join('');
+      }
+
+      /* ---------- 表格 ---------- */
+      function renderTable() {
+        const tb = $('orderTbody');
+        const total = state.filtered.length;
+        const pages = Math.max(1, Math.ceil(total / state.pageSize));
+        if (state.page > pages) state.page = pages;
+        const start = (state.page - 1) * state.pageSize;
+        const pageRows = state.filtered.slice(start, start + state.pageSize);
+
+        if (!pageRows.length) {
+          tb.innerHTML = `<tr><td colspan="12"><div class="empty"><div class="empty-title">没有符合条件的订单</div><div class="empty-desc">订单由报价单转入：先去「报价管理」确认报价，再点详情里的「转为订单」</div></div></td></tr>`;
+        } else {
+          tb.innerHTML = pageRows.map(o => `
+            <tr data-id="${Utils.esc(o.id)}">
+              <td><span class="order-no">${Utils.esc(o.no)}</span>${o.quoNo ? `<div class="cell-sub">报价 ${Utils.esc(o.quoNo)}</div>` : ''}</td>
+              <td>${Utils.esc(o.customerName || '—')}</td>
+              <td>${Utils.esc(o.styleName || '—')}</td>
+              <td class="t-center num">${Utils.number(o.qty)}</td>
+              <td class="t-right num">${Utils.money(o.price)}</td>
+              <td class="t-right num" style="font-weight:600">${Utils.money(o.revenue)}</td>
+              <td class="num" style="font-size:12px">${Utils.esc(o.date || '—')}</td>
+              <td class="num" style="font-size:12px">${Utils.esc(o.dueDate || '—')}</td>
+              <td style="font-size:12px">${Utils.esc(o.salesmanName || '—')}</td>
+              <td class="t-center"><span class="tag ${PAY_TAG[o.payStatus] || 'tag-gray'} no-dot">${Utils.esc(o.payStatus || '未收款')}</span></td>
+              <td class="t-center"><span class="tag ${ORD_TAG[o.status] || 'tag-gray'} no-dot">${Utils.esc(o.status || '待发货')}</span></td>
+              <td class="t-center">
+                <div class="row-actions" style="justify-content:center">
+                  <button class="btn-link" data-act="detail">详情</button>
+                  ${isSales && ORD_STATUSES.includes(o.status) ? `<span class="sep"></span><button class="btn-link" data-act="status">状态</button>` : ''}
+                  ${isSales && o.cancelApplyStatus === '待审批' ? `<span class="sep"></span><span class="tag tag-amber no-dot">取消待审批</span>` : ''}
+                  ${isSales && canCancelOrder(o) && o.cancelApplyStatus !== '待审批' ? `<span class="sep"></span><button class="btn-link danger" data-act="cancel">${needCancelApproval(o) ? '申请取消' : '取消'}</button>` : ''}
+                  ${isManager && o.cancelApplyStatus === '待审批' ? `<span class="sep"></span><button class="btn-link" data-act="cancelApprove">取消审批</button>` : ''}
+                </div>
+              </td>
+            </tr>`).join('');
+          tb.querySelectorAll('tr[data-id]').forEach(tr => {
+            const id = tr.dataset.id;
+            tr.querySelectorAll('[data-act]').forEach(btn => {
+              btn.addEventListener('click', e => {
+                e.stopPropagation();
+                const o = state.filtered.find(x => String(x.id) === String(id));
+                if (!o) return;
+                const act = btn.dataset.act;
+                if (act === 'detail') openDetail(o);
+                if (act === 'status') openStatusModal(o);
+                if (act === 'cancel') doCancel(o);
+                if (act === 'cancelApprove') doCancelApprove(o);
+              });
+            });
+          });
+        }
+        $('pageInfo').textContent = `共 ${total} 条 · 第 ${state.page}/${pages} 页`;
+        $('prevPage').disabled = state.page <= 1;
+        $('nextPage').disabled = state.page >= pages;
+      }
+
+      /* ---------- 逾期预警视图（仅 F/M，数据来自 GET /api/order/overdue） ---------- */
+      function renderCurrent() {
+        if (state.view === 'overdue') renderOverdueTable();
+        else renderTable();
+      }
+
+      function setView(view) {
+        state.view = view;
+        const overdue = view === 'overdue';
+        $('overdueBtnText').textContent = overdue ? '返回订单列表' : '逾期预警';
+        // 逾期视图隐藏订单专属筛选（时间/付款/状态/包含取消），客户筛选与关键词保留
+        ['fPayStatus', 'fOrderStatus', 'fIncludeCancel', 'dateSeg', 'fDateFrom', 'fDateTo', 'fDateSep'].forEach(id => { $(id).style.display = overdue ? 'none' : ''; });
+        $('keyword').placeholder = overdue ? '搜索订单号 / 客户 / 款式' : '搜索订单号 / 客户 / 款式 / 备注';
+        $('orderHeadRow').innerHTML = overdue ? OVERDUE_HEAD : ORDER_HEAD;
+        state.page = 1;
+        if (overdue) loadOverdue().catch(e => toast(e.message, 'error'));
+        else load().catch(e => toast(e.message, 'error'));
+      }
+
+      async function loadOverdue() {
+        const res = await API.getOverdueOrders({ cusId: state.filters.cusId });
+        state.overdue.rows = res.rows || [];
+        state.overdue.total = res.total || 0;
+        state.overdue.amount = Number(res.overdueAmount || 0);
+        applyOverdueFilter();
+        renderOverdueKpi();
+      }
+
+      function applyOverdueFilter() {
+        const kw = state.filters.keyword.trim().toLowerCase();
+        state.filtered = state.overdue.rows.filter(r => {
+          if (kw) {
+            const hay = `${r.order_no} ${r.cus_name} ${r.style_name || ''}`.toLowerCase();
+            if (!hay.includes(kw)) return false;
+          }
+          return true;
+        });
+        state.page = 1;
+        renderOverdueTable();
+      }
+
+      function renderOverdueKpi() {
+        const rows = state.overdue.rows;
+        const balance = rows.reduce((s, r) => s + Number(r.receivable_amount || 0), 0);
+        const maxDays = rows.reduce((m, r) => Math.max(m, Number(r.overdue_days || 0)), 0);
+        const cards = [
+          ['逾期笔数', state.overdue.total, '到期未结清的订单数', 'kpi-danger'],
+          ['逾期应收总额', Utils.money(state.overdue.amount || balance), '全部逾期订单应收余额', 'kpi-brass'],
+          ['最长逾期', `${maxDays} 天`, '按到期日与今日差值', 'kpi-danger'],
+          ['当前筛选应收', Utils.money(balance), '关键词 / 客户筛选后合计', 'kpi-accent']
+        ];
+        $('kpiGrid').innerHTML = cards.map(k => `<div class="kpi ${k[3]}"><div class="kpi-label">${k[0]}</div><div class="kpi-value">${k[1]}</div><div class="kpi-meta">${k[2]}</div></div>`).join('');
+      }
+
+      // 逾期行（后端字段）映射为详情抽屉可消费的订单对象
+      function mapOverdueToOrder(r) {
+        return {
+          id: r.order_id,
+          no: r.order_no,
+          customerName: r.cus_name,
+          styleName: r.style_name,
+          customerId: r.cus_id,
+          styleId: r.style_id,
+          revenue: Number(r.order_amount || 0),
+          qty: null, price: null,
+          date: '', dueDate: r.due_date,
+          payStatus: r.pay_status,
+          status: '逾期',
+          remark: '', quoNo: ''
+        };
+      }
+
+      function renderOverdueTable() {
+        const tb = $('orderTbody');
+        const total = state.filtered.length;
+        const pages = Math.max(1, Math.ceil(total / state.pageSize));
+        if (state.page > pages) state.page = pages;
+        const start = (state.page - 1) * state.pageSize;
+        const pageRows = state.filtered.slice(start, start + state.pageSize);
+
+        if (!pageRows.length) {
+          tb.innerHTML = `<tr><td colspan="10"><div class="empty"><div class="empty-title">没有符合条件的逾期订单</div><div class="empty-desc">调整关键词或客户筛选，或返回订单列表</div></div></td></tr>`;
+        } else {
+          tb.innerHTML = pageRows.map(r => `
+            <tr data-id="${Utils.esc(r.order_id)}">
+              <td><span class="order-no">${Utils.esc(r.order_no)}</span></td>
+              <td>${Utils.esc(r.cus_name || '—')}</td>
+              <td>${Utils.esc(r.style_name || '—')}</td>
+              <td class="t-right num">${Utils.money(r.order_amount)}</td>
+              <td class="t-right num">${Utils.money(r.paid_amount)}</td>
+              <td class="t-right num" style="font-weight:600;color:var(--danger)">${Utils.money(r.receivable_amount)}</td>
+              <td class="num" style="font-size:12px">${Utils.esc(r.due_date || '—')}</td>
+              <td class="t-center"><span class="tag tag-red no-dot">${r.overdue_days} 天</span></td>
+              <td class="t-center"><span class="tag ${PAY_TAG[r.pay_status] || 'tag-gray'} no-dot">${Utils.esc(r.pay_status || '—')}</span></td>
+              <td class="t-center">
+                <div class="row-actions" style="justify-content:center">
+                  <button class="btn-link" data-act="detail">详情</button>
+                  <span class="sep"></span>
+                  <a class="btn-link" href="fund.html?type=AR&status=已逾期">回款台账</a>
+                </div>
+              </td>
+            </tr>`).join('');
+          tb.querySelectorAll('tr[data-id]').forEach(tr => {
+            const id = tr.dataset.id;
+            tr.querySelectorAll('[data-act="detail"]').forEach(btn => btn.addEventListener('click', e => {
+              e.stopPropagation();
+              const r = state.filtered.find(x => String(x.order_id) === String(id));
+              if (r) openDetail(mapOverdueToOrder(r));
+            }));
+          });
+        }
+        $('pageInfo').textContent = `共 ${total} 条 · 第 ${state.page}/${pages} 页`;
+        $('prevPage').disabled = state.page <= 1;
+        $('nextPage').disabled = state.page >= pages;
+      }
+
+      /* ---------- 详情抽屉 ---------- */
+      function openDrawer() {
+        $('detailDrawer').classList.add('open');
+      }
+      function closeDrawer() { $('detailDrawer').classList.remove('open'); }
+
+      async function openDetail(o) {
+        state.detailRow = o;
+        $('drawerTitle').textContent = '订单详情 · ' + o.no;
+        $('drawerSub').textContent = `${o.customerName || '—'} / ${o.styleName || '—'}`;
+        $('drawerBody').innerHTML = '<div class="empty"><div class="empty-desc">正在加载订单详情…</div></div>';
+        $('drawerFoot').innerHTML = '<button class="btn" id="drawerCloseBtn">关闭</button>';
+        $('drawerCloseBtn').addEventListener('click', closeDrawer);
+        openDrawer();
+        try {
+          const [detail, summary, records, applies, payables] = await Promise.all([
+            API.getOrderDetail(o.id).catch(() => null),
+            API.getReceiveSummary(o.id).catch(() => null),
+            API.getFundRecords(o.no, 'AR').catch(() => []),
+            API.getReceiveApplies({ orderId: o.id }).catch(() => []),
+            API.getOrderPayables(o.id).catch(() => null)
+          ]);
+          renderDetail(o, detail, summary, records, applies, payables);
+        } catch (e) {
+          $('drawerBody').innerHTML = `<div class="notice notice-danger">${Utils.esc(e.message)}</div>`;
+        }
+      }
+      function kv(k, v) {
+        return `<div class="desc-item"><span class="k">${k}</span><span class="v">${v == null || v === '' ? '—' : v}</span></div>`;
+      }
+      function renderDetail(o, detail, summary, records, applies, payables) {
+        const d = detail || {};
+        // 已回款优先取收款汇总；取不到时退回订单详情接口自带的 paid_amount（业务员视角同样可用）
+        const paid = summary ? Number(summary.paid_amount || 0) : Number(d.paid_amount || 0);
+        const unpaid = summary ? Number(summary.unpaid_amount || 0) : Math.max(0, Number(d.order_amount || o.revenue || 0) - paid);
+        const recRows = (records || []).map(r => `
+          <tr><td class="num">${Utils.esc(r.date || '—')}</td><td class="t-right num">${Utils.money(r.amount)}</td><td>${Utils.esc(r.note || '—')}</td></tr>`).join('')
+          || `<tr><td colspan="3" style="text-align:center;color:var(--muted)">暂无回款记录</td></tr>`;
+        // 成本与毛利：按“下单时点成本快照”计，成本后续调整不影响本订单（未维护成本明细时不臆造毛利）
+        const hasCost = d.std_unit_cost != null && d.std_unit_cost !== '';
+        let costBlock = '';
+        if (hasCost) {
+          const gp = Number(d.gross_profit || 0);
+          const gm = Number(d.gross_margin || 0);
+          const gpColor = gp < 0 ? 'var(--danger)' : 'var(--success)';
+          const gmColor = gm < 0 ? 'var(--danger)' : (gm < 15 ? 'var(--warning)' : 'var(--success)');
+          const num = Number(d.order_num != null ? d.order_num : (o.qty || 0));
+          const costItems = [
+            { name: '材料成本', unit: d.mat_unit_cost, amount: d.mat_amount },
+            { name: '人工成本', unit: d.labor_unit_cost, amount: d.labor_amount },
+            { name: '外发加工费', unit: d.outsource_unit_cost, amount: d.outsource_amount },
+            { name: '其他制造费用', unit: d.other_unit_cost, amount: d.other_amount }
+          ];
+          const costRows = costItems.map(it => `
+            <tr>
+              <td>${it.name}</td>
+              <td class="t-right num">${it.unit != null ? Utils.money(it.unit) : '—'}</td>
+              <td class="t-right num">${it.amount != null ? Utils.money(it.amount) : '—'}</td>
+            </tr>`).join('');
+          const snapTip = Number(d.cost_from_snapshot) === 1
+            ? '下单时点成本快照'
+            : '该订单尚无成本快照，暂按当前成本展示（重新报价转单后即固化）';
+          costBlock = `
+          <div class="card-title" style="margin:18px 0 10px;font-size:14px">成本与毛利<span class="sub">${snapTip}</span></div>
+          <div class="desc-grid">
+            ${kv('单位成本（快照）', Utils.money(d.std_unit_cost))}
+            ${kv('成本总额', Utils.money(d.cost_amount))}
+            ${kv('毛利额', `<span style="color:${gpColor};font-weight:650">${Utils.money(d.gross_profit)}</span>`)}
+            ${kv('毛利率', `<span style="color:${gmColor};font-weight:650">${gm.toFixed(1)}%</span>`)}
+          </div>
+          <div class="table-wrap" style="margin-top:12px">
+            <table class="table table-compact">
+              <thead><tr><th>成本项</th><th class="t-right">单位成本（元/件）</th><th class="t-right">本订单金额（${Utils.number(num)} 件）</th></tr></thead>
+              <tbody>${costRows}</tbody>
+              <tfoot><tr><td style="font-weight:650">合计</td><td class="t-right num" style="font-weight:650">${Utils.money(d.std_unit_cost)}</td><td class="t-right num" style="font-weight:650">${Utils.money(d.cost_amount)}</td></tr></tfoot>
+            </table>
+          </div>
+          <div class="fs-12 text-muted" style="margin-top:8px">成本按下单时点的报价快照固化：之后在「成本核算」调整标准成本，不会改动本订单的毛利；只有新的报价才按最新成本计算指导价与毛利。</div>`;
+        } else {
+          costBlock = `<div class="notice notice-warn" style="margin-top:16px">该订单款式尚未维护成本明细，暂无法计算成本与毛利；可在「基础档案 / 款式档案」或「成本核算」中维护标准成本。</div>`;
+        }
+        // 收款确认申请：业务员提交 → 财务核销（业务员不动账）
+        const applyList = applies || [];
+        const APPLY_TAG = { '待确认': 'tag-amber', '已核销': 'tag-green', '已驳回': 'tag-red' };
+        const pendingSum = applyList.filter(a => a.status === '待确认')
+          .reduce((s, a) => s + Number(a.apply_money || 0), 0);
+        const leftToApply = Math.max(0, unpaid - pendingSum);
+        const applyRows = applyList.map(a => `
+          <tr>
+            <td class="num" style="font-size:12px">${Utils.esc(String(a.create_time || '').slice(0, 16).replace('T', ' '))}</td>
+            <td>${Utils.esc(a.applicant_name || a.applicant_username || '—')}</td>
+            <td class="t-right num">${Utils.money(a.apply_money)}</td>
+            <td class="num" style="font-size:12px">${Utils.esc(String(a.apply_date || '').slice(0, 10))}</td>
+            <td>${Utils.esc(a.remark || '—')}</td>
+            <td class="t-center"><span class="tag ${APPLY_TAG[a.status] || 'tag-gray'} no-dot">${Utils.esc(a.status)}</span></td>
+            <td class="t-center">
+              ${me.role === 'finance' && a.status === '待确认'
+                ? `<button class="btn-link" data-apply="${a.apply_id}" data-apply-act="confirm">确认入账</button><span class="sep"></span><button class="btn-link danger" data-apply="${a.apply_id}" data-apply-act="reject">驳回</button>`
+                : (a.handle_remark ? `<span class="cell-sub">${Utils.esc(a.handle_remark)}</span>` : '—')}
+            </td>
+          </tr>`).join('');
+        const applyBlock = `
+          <div class="card-title" style="margin:18px 0 10px;font-size:14px">收款确认申请<span class="sub">业务员提交 · 财务核销后才计入回款</span></div>
+          ${isSales && o.status !== '已取消' && leftToApply > 0.001
+            ? `<div class="flex items-center gap-8" style="margin:0 0 10px;flex-wrap:wrap">
+                 <button class="btn btn-sm btn-primary" id="applyRecvBtn" type="button">提交收款确认</button>
+                 <span class="fs-12 text-muted">可申请余额 ${Utils.money(leftToApply)}${pendingSum > 0 ? `（另有待核销 ${Utils.money(pendingSum)}）` : ''}</span>
+               </div>` : ''}
+          <div class="table-wrap"><table class="table table-compact">
+            <thead><tr><th>提交时间</th><th>申请人</th><th class="t-right">到账金额</th><th>到账日期</th><th>备注</th><th class="t-center">状态</th><th class="t-center">处理</th></tr></thead>
+            <tbody>${applyRows || '<tr><td colspan="7" style="text-align:center;color:var(--muted)">暂无收款确认申请</td></tr>'}</tbody>
+          </table></div>`;
+
+        /* 应付款与付款流水：本订单对外发加工厂 / 材料供应商的欠款及已付记录
+           （内部人工与制造费用不对外付款，不进应付） */
+        const apData = payables || {};
+        const apList = apData.list || [];
+        const apRecs = apData.records || [];
+        const apSum = apData.summary || { ap_amount: 0, paid_amount: 0, unpaid_amount: 0 };
+        const AP_TAG = { '未付款': 'tag-red', '部分付款': 'tag-amber', '已付款': 'tag-green' };
+        const apNoById = {};
+        apList.forEach(a => { apNoById[a.ap_id] = a.ap_no; });
+        const apRows = apList.map(a => {
+          /* 只有「部分付款」才在金额下补一行已付/未付，未付与已付清交给状态标签，免得窄抽屉挤成两行 */
+          const partPaid = Number(a.paid_amount || 0) > 0 && Number(a.unpaid_amount || 0) > 0.001;
+          return `
+          <tr>
+            <td>
+              <div>${Utils.esc(a.sup_name || '—')}</div>
+              <div class="cell-sub" style="font-size:11.5px">${Utils.esc(a.ap_no || '')}</div>
+            </td>
+            <td class="fs-12" style="white-space:nowrap">${Utils.esc(a.ap_kind || '—')}</td>
+            <td class="t-right num">
+              <div>${Utils.money(a.ap_amount)}</div>
+              ${partPaid ? `<div class="cell-sub" style="font-size:11.5px">已付 ${Utils.money(a.paid_amount)} · 未付 ${Utils.money(a.unpaid_amount)}</div>` : ''}
+            </td>
+            <td class="t-center"><span class="tag ${AP_TAG[a.pay_status] || 'tag-gray'} no-dot">${Utils.esc(a.pay_status || '未付款')}</span></td>
+          </tr>`;
+        }).join('');
+        const apRecRows = apRecs.map(r => `
+          <tr>
+            <td class="num">${Utils.esc(String(r.pay_date || '').slice(0, 10) || '—')}</td>
+            <td class="num" style="font-size:12px">${Utils.esc(apNoById[r.ap_id] || '—')}</td>
+            <td class="t-right num">${Utils.money(r.pay_money)}</td>
+            <td>${Utils.esc(r.remark || '—')}</td>
+          </tr>`).join('');
+        const payableBlock = `
+          <div class="card-title" style="margin:18px 0 10px;font-size:14px">应付款与付款流水<span class="sub">应付只登记材料款与外发加工费；人工与制造费用属内部成本，不对外付款</span></div>
+          ${apList.length ? `
+          <div class="desc-grid">
+            ${kv('应付合计', Utils.money(apSum.ap_amount))}
+            ${kv('已付', Utils.money(apSum.paid_amount))}
+            ${kv('未付', `<span style="color:${Number(apSum.unpaid_amount) > 0 ? 'var(--danger)' : 'var(--success)'};font-weight:650">${Utils.money(apSum.unpaid_amount)}</span>`)}
+          </div>
+          <div class="table-wrap" style="margin-top:12px"><table class="table table-compact">
+            <thead><tr><th>供应商 / 应付单号</th><th>类型</th><th class="t-right">应付金额</th><th class="t-center">付款状态</th></tr></thead>
+            <tbody>${apRows}</tbody>
+          </table></div>
+          <div class="card-title" style="margin:16px 0 8px;font-size:13px">付款流水<span class="sub">财务在「应收应付」登记付款后自动显示在这里</span></div>
+          <div class="table-wrap"><table class="table table-compact">
+            <thead><tr><th>付款日期</th><th>对应应付单</th><th class="t-right">付款金额</th><th>备注</th></tr></thead>
+            <tbody>${apRecRows || '<tr><td colspan="4" style="text-align:center;color:var(--muted)">暂无付款记录</td></tr>'}</tbody>
+          </table></div>`
+          : `<div class="notice notice-info">本订单尚未生成应付台账${me.role === 'finance' && o.status !== '已取消' ? '，可点上方「按本订单生成应付」按标准成本生成材料款与外发加工费' : '，财务生成后会在这里显示应付金额与付款流水'}。</div>`}`;
+
+        $('drawerBody').innerHTML = `          <div class="desc-grid">
+            ${kv('订单编号', Utils.esc(o.no))}
+            ${kv('报价单号', Utils.esc(o.quoNo || d.quo_no))}
+            ${kv('客户', Utils.esc(o.customerName || d.cus_name))}
+            ${kv('款式', Utils.esc(o.styleName || d.style_name))}
+            ${kv('数量', Utils.number(d.order_num != null ? d.order_num : o.qty))}
+            ${kv('单价', Utils.money(d.order_price != null ? d.order_price : o.price))}
+            ${kv('订单金额', Utils.money(d.order_amount != null ? d.order_amount : o.revenue))}
+            ${kv('付款状态', `<span class="tag ${PAY_TAG[o.payStatus] || 'tag-gray'} no-dot">${Utils.esc(o.payStatus)}</span>`)}
+            ${kv('订单状态', `<span class="tag ${ORD_TAG[o.status] || 'tag-gray'} no-dot">${Utils.esc(o.status)}</span>`)}
+            ${kv('下单日期', Utils.esc(o.date))}
+            ${kv('业务员', Utils.esc(o.salesmanName || d.salesman_name || '—'))}
+            ${kv('到期日期', Utils.esc(o.dueDate))}
+            ${kv('已回款', Utils.money(paid))}
+            ${kv('未回款', Utils.money(unpaid))}
+            ${kv('备注', Utils.esc(o.remark || d.remark))}
+            ${o.status === '已取消' && d.cancel_reason ? kv('取消原因', Utils.esc(d.cancel_reason)) : ''}
+            ${o.status === '已取消' && d.cancel_time ? kv('取消时间', Utils.esc(String(d.cancel_time).slice(0, 19).replace('T', ' '))) : ''}
+            ${o.cancelApplyStatus ? kv('取消申请', `<span class="tag ${o.cancelApplyStatus === '待审批' ? 'tag-amber' : o.cancelApplyStatus === '已通过' ? 'tag-green' : 'tag-gray'} no-dot">${Utils.esc(o.cancelApplyStatus)}</span>${o.cancelReason ? `<span class="fs-12 text-muted"> · 原因：${Utils.esc(o.cancelReason)}</span>` : ''}`) : ''}
+          </div>
+          ${costBlock}
+          ${payableBlock}
+          ${me.role === 'finance' && o.status !== '已取消' ? `<div class="flex items-center gap-8" style="margin:14px 0 0;flex-wrap:wrap"><button class="btn btn-sm btn-primary" id="genApBtn" type="button">按本订单生成应付（材料款 / 外发费）</button><span class="fs-12 text-muted">按标准成本估算，生成后可在应付台账复核、编辑或删除</span></div>` : ''}
+          <div class="card-title" style="margin:18px 0 10px;font-size:14px">回款流水</div>
+          <div class="table-wrap"><table class="table table-compact rec-table">
+            <thead><tr><th>日期</th><th class="t-right">金额</th><th>备注</th></tr></thead>
+            <tbody>${recRows}</tbody>
+          </table></div>
+          ${applyBlock}`;
+
+        bindApplyActions(o, leftToApply);
+
+        const genBtn = $('genApBtn');
+        if (genBtn) genBtn.addEventListener('click', async () => {
+          if (!(await UI.confirm({ title: '生成应付台账', message: `确认按订单 ${o.no} 的标准成本自动生成应付？\n将生成材料款 / 外发加工费应付单，已生成过的项自动跳过；生成后可在「应收应付」台账复核、编辑或删除。`, okText: '生成应付' }))) return;
+          const oldText = genBtn.textContent;
+          genBtn.disabled = true; genBtn.textContent = '生成中…';
+          try {
+            const d = await API.generatePayableFromOrder(o.id);
+            const g = (d.generated || []).map(x => `· ${x.ap_kind} ${x.ap_no} ${x.sup_name} ${Utils.money(x.ap_amount)}`);
+            const s = (d.skipped || []).map(x => `· ${x.ap_kind}：${x.reason}`);
+            if (g.length) {
+              toast(d.msg || '生成完成', 'success', 3600);
+              await UI.alert({ title: '应付生成结果', sub: `订单 ${o.no}`, message: `已生成：\n${g.join('\n')}` +
+                (s.length ? `\n\n跳过（已存在或无需生成）：\n${s.join('\n')}` : '') });
+            } else {
+              toast(`订单 ${o.no} 应付台账此前已生成，本次未新增单据`, 'info', 4000);
+              await UI.alert({ title: '重复生成提示', sub: `订单 ${o.no}`, message: `该订单的应付台账已生成过，本次未新增任何单据。\n` +
+                `${s.length ? '\n' + s.join('\n') : ''}\n\n如需调整金额，请到「应收应付」台账中编辑或删除后重新生成。` });
+            }
+          } catch (e) {
+            toast(e.message, 'error', 3600);
+          } finally {
+            genBtn.disabled = false;
+            genBtn.textContent = oldText;
+          }
+        });
+      }
+
+      /* ---------- 收款确认申请：业务员提交 / 财务核销 ---------- */
+      function bindApplyActions(o, left) {
+        const btn = $('applyRecvBtn');
+        if (btn) btn.addEventListener('click', async () => {
+          const v = await UI.form({
+            title: `提交收款确认 · ${o.no}`,
+            sub: `可申请余额 ${Utils.money(left)}`,
+            okText: '提交申请',
+            fields: [
+              {
+                key: 'money', label: '客户已付金额', type: 'number', value: Number(left).toFixed(2),
+                required: true, error: '请输入客户已付金额',
+                validate: x => {
+                  const n = Number(x);
+                  if (!(n > 0)) return '金额需大于 0';
+                  if (n > left + 0.001) return `不能超过待收余额 ${Utils.money(left)}`;
+                  return '';
+                }
+              },
+              {
+                key: 'date', label: '到账日期（YYYY-MM-DD）', value: new Date().toISOString().slice(0, 10),
+                required: true, error: '请填写到账日期',
+                validate: x => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? '' : '日期格式应为 YYYY-MM-DD')
+              },
+              { key: 'remark', label: '备注（回单号 / 客户付款账户，选填）', value: '', maxlength: 120 }
+            ]
+          });
+          if (!v) return;
+          const money = Number(v.money);
+          if (!(money > 0)) return toast('金额需大于 0', 'error');
+          if (money > left + 0.001) return toast(`不能超过待收余额 ${Utils.money(left)}`, 'error');
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return toast('日期格式应为 YYYY-MM-DD', 'error');
+          try {
+            await API.applyReceive({ orderId: o.id, money, date: v.date, remark: v.remark || '' });
+            toast('已提交，等待财务核销', 'success');
+            openDetail(o);
+          } catch (e) { toast(e.message, 'error', 3600); }
+        });
+        document.querySelectorAll('[data-apply]').forEach(el => el.addEventListener('click', async () => {
+          const id = el.dataset.apply;
+          const act = el.dataset.applyAct;
+          if (act === 'confirm') {
+            if (!(await UI.confirm({ title: '核销到账', message: '确认该笔款项已实际到账？确认后将写入回款流水并重算订单付款状态。', okText: '确认入账' }))) return;
+            try {
+              const r = await API.handleReceiveApply(id, 'confirm');
+              toast(`已核销，订单付款状态：${r && r.pay_status || '已更新'}`, 'success', 3600);
+              await load();
+              openDetail(o);
+            } catch (e) { toast(e.message, 'error', 3600); }
+          } else {
+            const why = await UI.prompt({ title: '驳回收款申请', label: '驳回原因', placeholder: '选填，例如：账面未查到该笔到账，请核对回单号后再提交', multiline: true, maxlength: 200 });
+            if (why === null) return;
+            try {
+              await API.handleReceiveApply(id, 'reject', why);
+              toast('已驳回该申请', 'success');
+              openDetail(o);
+            } catch (e) { toast(e.message, 'error', 3600); }
+          }
+        }));
+      }
+
+      /* ---------- 新建 / 编辑 ---------- */
+      function openOrderModal(o) {
+        state.editing = o || null;
+        $('orderModalTitle').textContent = o ? '编辑订单' : '新建订单';
+        $('orderSave').textContent = o ? '保存修改' : '保存订单';
+        $('oCustomer').value = o ? String(o.customerId) : '';
+        $('oStyle').value = o ? String(o.styleId) : '';
+        $('oQty').value = o ? o.qty : '';
+        $('oPrice').value = o ? o.price : '';
+        $('oRemark').value = o ? (o.remark || '') : '';
+        // 编辑时客户/款式不可改（后端 update 仅支持价格/数量/备注）
+        $('oCustomer').disabled = !!o;
+        $('oStyle').disabled = !!o;
+        $('fldCustomer').classList.remove('has-error');
+        $('fldStyle').classList.remove('has-error');
+        $('orderOverlay').classList.add('open');
+        $('orderModal').classList.add('open');
+      }
+      function closeOrderModal() {
+        $('orderOverlay').classList.remove('open');
+        $('orderModal').classList.remove('open');
+        state.editing = null;
+      }
+      async function saveOrder() {
+        const qty = parseInt($('oQty').value, 10);
+        const price = parseFloat($('oPrice').value);
+        const customerId = $('oCustomer').value;
+        const styleId = $('oStyle').value;
+        const remark = $('oRemark').value.trim();
+        $('fldCustomer').classList.remove('has-error');
+        $('fldStyle').classList.remove('has-error');
+        let bad = false;
+        if (!state.editing && !customerId) { $('fldCustomer').classList.add('has-error'); bad = true; }
+        if (!state.editing && !styleId) { $('fldStyle').classList.add('has-error'); bad = true; }
+        if (!qty || qty <= 0) { toast('数量需为大于 0 的整数', 'error'); bad = true; }
+        if (!(price > 0)) { toast('单价需大于 0', 'error'); bad = true; }
+        if (bad) return;
+
+        const btn = $('orderSave');
+        btn.disabled = true; btn.textContent = '保存中…';
+        try {
+          if (state.editing) {
+            await API.updateOrder({ orderId: state.editing.id, orderPrice: price, orderNum: qty, remark });
+            toast('订单已更新，金额与付款状态已重算', 'success');
+          } else {
+            // 订单统一由报价单转单生成，不再支持在订单页直接新建
+            toast('订单须由报价单转单生成，请前往报价管理操作', 'error', 3400);
+            closeOrderModal();
+            return;
+          }
+          closeOrderModal();
+          await load();
+        } catch (e) { toast(e.message, 'error', 3400); }
+        finally { btn.disabled = false; btn.textContent = state.editing ? '保存修改' : '保存订单'; }
+      }
+
+      /* ---------- 状态流转 ---------- */
+      function openStatusModal(o) {
+        state.statusTarget = o;
+        $('statusSub').textContent = `${o.no} · 当前状态：${o.status}`;
+        $('stStatus').value = ORD_STATUSES.includes(o.status) ? o.status : '待发货';
+        $('statusOverlay').classList.add('open');
+        $('statusModal').classList.add('open');
+      }
+      function closeStatusModal() {
+        $('statusOverlay').classList.remove('open');
+        $('statusModal').classList.remove('open');
+        state.statusTarget = null;
+      }
+      async function saveStatus() {
+        if (!state.statusTarget) return;
+        const st = $('stStatus').value;
+        try {
+          await API.setOrderStatus(state.statusTarget.id, st);
+          toast(`订单状态已更新为【${st}】`, 'success');
+          closeStatusModal();
+          await load();
+        } catch (e) { toast(e.message, 'error', 3400); }
+      }
+
+      /* ---------- 取消（原因必填；超 3 天或已发货转管理者审批） ---------- */
+      async function doCancel(o) {
+        if (o.status === '已完成') {
+          toast('订单已完成交付，不能取消；如需处理请走退货/作废流程', 'error', 3600);
+          return;
+        }
+        const needApproval = needCancelApproval(o);
+        const left = cancelDaysLeft(o);
+        const why = o.status === '已发货'
+          ? '该订单已发货'
+          : `该订单已下单超过 ${CANCEL_DAYS} 天（已投产）`;
+
+        const tip = needApproval
+          ? `${why}，取消需提交管理者审批。\n提交后订单状态保持不变，管理者批准后才真正取消。`
+          : `取消后：关联报价回退为已确认，统计口径中剔除该单，且不可恢复。\n剩余可取消时间：${left} 天`;
+
+        const v = await UI.form({
+          title: needApproval ? `提交取消申请 · ${o.no}` : `取消订单 · ${o.no}`,
+          message: tip,
+          okText: needApproval ? '提交申请' : '确认取消',
+          danger: true,
+          fields: [{
+            key: 'reason', label: '取消原因', type: 'textarea', required: true, maxlength: 200,
+            error: '取消原因必填，未填写则不会取消订单',
+            placeholder: '例如：客户临时改款，本单不再生产；或客户取消采购计划'
+          }]
+        });
+        if (!v) return;
+        try {
+          const res = await API.cancelOrder(o.id, v.reason);
+          const msg = (res && res.msg) || (needApproval ? '取消申请已提交管理者审批' : '订单已取消，关联报价已回退');
+          toast(msg, 'success', 3600);
+          await load();
+        } catch (e) { toast(e.message, 'error', 3600); }
+      }
+
+      /* ---------- 取消审批（管理者）：确定=批准取消，取消=驳回申请 ---------- */
+      async function doCancelApprove(o) {
+        const pick = await UI.choice({
+          title: '处理取消申请',
+          sub: `订单 ${o.no} · 当前状态：${o.status}`,
+          message: `取消原因：${o.cancelReason || '—'}\n\n批准后订单置为「已取消」，关联报价回退为「已确认」。驳回则订单保持原状态，业务员可重新生产发货。`,
+          okText: '批准取消',
+          altText: '驳回申请',
+          cancelText: '返回',
+          danger: true
+        });
+        if (!pick) return;
+        const approve = pick === 'ok';
+        let remark = '';
+        if (!approve) {
+          const why = await UI.prompt({
+            title: '驳回取消申请',
+            sub: `订单 ${o.no}`,
+            label: '驳回理由',
+            placeholder: '选填，会回写给业务员，例如：该单已排产，取消会造成材料浪费，请与客户确认后改期',
+            multiline: true, maxlength: 200
+          });
+          if (why === null) return;
+          remark = why;
+        }
+        try {
+          const res = await API.approveOrderCancel(o.id, approve ? 'approve' : 'reject', remark);
+          toast((res && res.msg) || (approve ? '已批准取消' : '已驳回取消申请'), 'success', 3600);
+          await load();
+        } catch (e) { toast(e.message, 'error', 3600); }
+      }
+
+      /* ---------- 事件绑定 ---------- */
+      // 逾期入口仅对后端真实放行的 FINANCE/MANAGER 渲染，避免 SALES/ADMIN 触发 403
+      $('overdueBtn').style.display = canOverdue ? '' : 'none';
+      $('overdueBtn').addEventListener('click', () => setView(state.view === 'overdue' ? 'orders' : 'overdue'));
+      $('orderModalClose').addEventListener('click', closeOrderModal);
+      $('orderCancel').addEventListener('click', closeOrderModal);
+      $('orderOverlay').addEventListener('click', closeOrderModal);
+      $('orderSave').addEventListener('click', saveOrder);
+      $('statusClose').addEventListener('click', closeStatusModal);
+      $('statusCancel').addEventListener('click', closeStatusModal);
+      $('statusOverlay').addEventListener('click', closeStatusModal);
+      $('statusSave').addEventListener('click', saveStatus);
+      $('drawerClose').addEventListener('click', closeDrawer);
+      $('drawerOverlay')?.addEventListener('click', closeDrawer);
+
+      // 管理者：显示「仅看待审批」开关；从待办提醒带 ?approval=1 进入时默认勾上
+      if (isManager) {
+        $('fApprovalWrap').style.display = '';
+        const wantApproval = new URLSearchParams(location.search).get('approval') === '1';
+        if (wantApproval) {
+          $('fApprovalOnly').checked = true;
+          state.filters.approvalOnly = true;
+        }
+        $('fApprovalOnly').addEventListener('change', () => {
+          state.filters.approvalOnly = $('fApprovalOnly').checked;
+          applyFilter();
+          renderKpi();
+        });
+      }
+
+      function reloadCurrent() {
+        if (state.view === 'overdue') return loadOverdue();
+        return load();
+      }
+      $('searchBtn').addEventListener('click', () => {
+        state.filters.keyword = $('keyword').value;
+        state.filters.cusId = $('fCustomer').value;
+        state.filters.payStatus = $('fPayStatus').value;
+        state.filters.orderStatus = $('fOrderStatus').value;
+        state.filters.includeCancel = $('fIncludeCancel').checked;
+        state.filters.approvalOnly = $('fApprovalOnly').checked;
+        readDateRange();
+        reloadCurrent().catch(e => toast(e.message, 'error'));
+      });
+      $('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') $('searchBtn').click(); });
+      ['fCustomer', 'fPayStatus', 'fOrderStatus'].forEach(id => $(id).addEventListener('change', () => $('searchBtn').click()));
+      $('fIncludeCancel').addEventListener('change', () => $('searchBtn').click());
+      // 时间：快捷区间与手工日期，改完立即按当前页重筛（不重新请求）
+      $('dateSeg').addEventListener('click', e => {
+        const btn = e.target.closest('button[data-range]');
+        if (!btn) return;
+        setDateRange(btn.dataset.range);
+        readDateRange();
+        if (state.view === 'overdue') { setView('orders'); } else { applyFilter(); renderKpi(); }
+      });
+      ['fDateFrom', 'fDateTo'].forEach(id => $(id).addEventListener('change', () => {
+        const seg = $('dateSeg');
+        if (seg) [...seg.querySelectorAll('button')].forEach(b => b.classList.remove('active'));
+        readDateRange();
+        if (state.view !== 'overdue') { applyFilter(); renderKpi(); }
+      }));
+      $('resetBtn').addEventListener('click', () => {
+        state.filters = { keyword: '', cusId: '', payStatus: '', orderStatus: '', includeCancel: false, approvalOnly: false, startDate: '', endDate: '' };
+        $('keyword').value = ''; $('fCustomer').value = ''; $('fPayStatus').value = ''; $('fOrderStatus').value = ''; $('fIncludeCancel').checked = false; $('fApprovalOnly').checked = false;
+        setDateRange('month');
+        readDateRange();
+        reloadCurrent().catch(e => toast(e.message, 'error'));
+      });
+      $('refreshBtn').addEventListener('click', () => reloadCurrent().catch(e => toast(e.message, 'error')));
+      $('prevPage').addEventListener('click', () => { if (state.page > 1) { state.page--; renderCurrent(); } });
+      $('nextPage').addEventListener('click', () => { state.page++; renderCurrent(); });
+      $('exportBtn').addEventListener('click', async () => {
+        try {
+          await API.exportOrders({
+            cusId: state.filters.cusId, payStatus: state.filters.payStatus,
+            includeCancel: state.filters.includeCancel || state.filters.orderStatus === '已取消',
+            startDate: state.filters.startDate, endDate: state.filters.endDate
+          });
+          toast('订单 Excel 已导出（按当前时间筛选）', 'success');
+        } catch (e) { toast(e.message, 'error', 3600); }
+      });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeOrderModal(); closeStatusModal(); closeDrawer(); } });
+
+      // 默认按下单日期展示本月；从「待审批」待办进入时看全部，避免漏掉跨月单据
+      setDateRange(new URLSearchParams(location.search).get('approval') === '1' ? 'all' : 'month');
+      readDateRange();
+      loadMeta().then(() => load()).catch(e => toast(e.message || '初始化失败', 'error'));
+    })();
+  </script>
+</body>
+</html>

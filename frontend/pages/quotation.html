@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>报价管理 · 箱包成本核算与经营决策系统</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <style>
+    .detail-head { padding: 18px 20px 16px; border-bottom: 1px solid var(--line); }
+    .detail-no { font-family: var(--font-num); font-size: 17px; font-weight: 650; letter-spacing: .01em; }
+    .amount-hero { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+    .amount-hero .ah-label { font-size: 11.5px; color: var(--muted); }
+    .amount-hero .ah-value { font-family: var(--font-num); font-size: 26px; font-weight: 650; margin-top: 2px; letter-spacing: -.02em; }
+    .amount-hero .ah-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11.5px; color: var(--ink-3); }
+    .calc-line { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px; }
+    .calc-line:last-child { border-bottom: none; padding-bottom: 0; }
+    .calc-line .cl-label { color: var(--ink-3); }
+    .calc-line .cl-value { font-weight: 650; font-variant-numeric: tabular-nums; }
+    .warn-inline { font-size: 11.5px; color: var(--warning); margin-top: 4px; }
+    .quote-row { cursor: pointer; }
+    .sticky-side { top: calc(var(--topbar-h) + 18px); }
+  </style>
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page-body" id="pageBody">
+        <div class="page-head">
+          <div>
+            <div class="page-title">报价管理</div>
+            <div class="page-desc">报价状态：待确认 → 已确认 → 已转订单；低于红线价的报价先转「待审批」，管理者审批通过后置为「已确认」，再由业务员转订单。已确认即客户接受的价格，不再允许改价；改价与删除只限「待确认」，其余情况只能作废并填写原因</div>
+          </div>
+          <div class="page-actions">
+            <button class="btn" id="exportBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              导出列表
+            </button>
+            <button class="btn btn-primary" id="newBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              新增报价
+            </button>
+          </div>
+        </div>
+
+        <div class="card mt-16 fade-up" id="pendingCard" style="display:none">
+          <div class="card-head">
+            <div class="card-title">超红线报价待审批<span class="sub">业务员按客户要求压价提交的申请 · 通过后报价置「已确认」，由业务员自行转订单</span></div>
+            <span class="tag tag-amber no-dot" id="pendingCount">—</span>
+          </div>
+          <div class="card-body" style="padding:8px 12px 12px">
+            <div class="table-wrap">
+              <table class="table table-compact">
+                <thead><tr><th style="white-space:nowrap">报价单 / 客户</th><th>款式 · 数量 × 单价</th><th class="t-right" style="white-space:nowrap">报价总额</th><th>申请理由</th><th style="white-space:nowrap">申请时间</th><th class="t-center" style="width:130px;white-space:nowrap">操作</th></tr></thead>
+                <tbody id="pendingTbody"><tr><td colspan="9"><div class="empty"><div class="empty-desc">加载中…</div></div></td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card fade-up">
+          <div class="toolbar">
+            <div class="filter-bar">
+            <div class="input-icon search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+              <input class="input" id="keyword" placeholder="搜索报价单号 / 客户 / 款式">
+            </div>
+            <select class="select" id="statusFilter" style="width:130px">
+              <option>全部状态</option>
+              <option>待审批</option>
+              <option>待确认</option>
+              <option>已确认</option>
+              <option>已转订单</option>
+              <option>已失效</option>
+            </select>
+            <select class="select" id="customerFilter" style="width:190px">
+              <option value="全部">全部客户</option>
+            </select>
+            <div class="segmented" id="dateSeg" title="按报价日期筛选">
+              <button type="button" data-range="month" class="active">本月</button>
+              <button type="button" data-range="last">上月</button>
+              <button type="button" data-range="all">全部</button>
+            </div>
+            <input class="input" id="fDateFrom" type="date" title="报价日期（起）">
+            <span class="fs-12 text-muted" id="fDateSep">至</span>
+            <input class="input" id="fDateTo" type="date" title="报价日期（止）">
+            <button class="btn btn-sm" id="searchBtn">查询</button>
+            <button class="btn btn-sm btn-ghost" id="resetBtn">重置</button>
+            <span class="count" id="listCount">共 0 条报价</span>
+            </div>
+          </div>
+          <div>
+            <div class="table-wrap">
+              <table class="table" style="min-width:940px">
+                <thead>
+                  <tr>
+                    <th>报价单 / 客户</th>
+                    <th>款式</th>
+                    <th class="t-right">数量</th>
+                    <th class="t-right">报价单价</th>
+                    <th class="t-right">报价总额</th>
+                    <th>报价日期</th>
+                    <th>业务员</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="quoteTable">
+                  <tr><td colspan="8"><div class="skeleton" style="height:38px;margin:8px"></div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 报价详情：点行 / 详情从右侧滑出，关闭回到列表 -->
+        <aside class="drawer detail-panel" id="detailPanel" style="width:min(560px,calc(100vw - 40px))"></aside>
+
+        <div class="notice notice-info mt-16">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r=".7" fill="currentColor"/></svg>
+          <span>业务规则：低于红线价的报价不再直接拒绝，业务员填写申请理由后进入「待审批」，由管理者审批；审批通过后报价置为「已确认」并推送到业务员待办，由业务员点击「转订单」生成销售订单；驳回则回到待确认可修改重提。报价一经确认即锁定价格，不能再改；确需重报请先「作废」（必填原因），再用「复制为新报价」生成新单。删除只用于未发出的待确认草稿，已转订单的报价不能重复转单，也不能回退为待确认。</span>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- 新增 / 改价弹窗 -->
+  <div class="overlay" id="quoteOverlay"></div>
+  <div class="modal modal-lg" id="quoteModal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="modalTitle">新增报价</div>
+        <div class="modal-sub" id="modalSub">填写客户、款式、数量与单价，系统自动计算报价总额与预估毛利</div>
+      </div>
+      <button class="modal-close" id="modalClose" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field">
+          <label>客户 <span class="req">*</span></label>
+          <select class="select" id="fCustomer"></select>
+          <div class="error-text">请选择客户</div>
+        </div>
+        <div class="field">
+          <label>款式 <span class="req">*</span></label>
+          <select class="select" id="fProduct"></select>
+          <div class="error-text">请选择款式</div>
+        </div>
+        <div class="field">
+          <label>数量 <span class="req">*</span></label>
+          <input class="input" id="fQty" type="number" min="1" step="1" placeholder="例如 1000">
+          <div class="error-text">数量必须大于 0</div>
+        </div>
+        <div class="field">
+          <label>报价单价（元）<span class="req">*</span></label>
+          <input class="input" id="fPrice" type="number" min="0.01" step="0.01" placeholder="例如 78.00">
+          <div class="error-text" id="priceError">单价必须大于 0</div>
+        </div>
+        <div class="field span-2">
+          <label>备注</label>
+          <textarea class="textarea" id="fRemark" placeholder="工艺要求、包装要求、付款条件等"></textarea>
+        </div>
+        <div class="field span-2" id="applyReasonField" style="display:none">
+          <label>审批申请理由 <span class="req">*</span></label>
+          <textarea class="textarea" id="fApplyReason" placeholder="例如：客户为长期大客户，本次竞标压价，愿以量换价，后续可追加 3000 件"></textarea>
+          <div class="error-text">低于红线价必须填写申请理由，提交后由管理者审批</div>
+        </div>
+      </div>
+
+      <div class="card card-pad mt-16" style="background:var(--surface-2);box-shadow:none">
+        <div class="calc-line"><span class="cl-label">报价总额</span><span class="cl-value" id="calcTotal">¥0.00</span></div>
+        <div class="calc-line"><span class="cl-label">标准成本（款式成本明细）</span><span class="cl-value" id="calcCost">—</span></div>
+        <div class="calc-line"><span class="cl-label">预估毛利率</span><span class="cl-value" id="calcMargin">—</span></div>
+        <div class="calc-line"><span class="cl-label" id="calcGuideLabel">建议指导价</span><span class="cl-value" id="calcGuide">—</span></div>
+        <div class="calc-line"><span class="cl-label" id="calcRedLabel">红线价</span><span class="cl-value" id="calcRed">—</span></div>
+        <div id="marginWarn" class="warn-inline" style="display:none">预估毛利率低于建议指导价毛利率，建议先复核成本或与主管确认报价。</div>
+        <div id="redWarn" class="warn-inline" style="display:none;color:var(--danger)"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="modalCancel" type="button">取消</button>
+      <button class="btn btn-primary" id="saveQuoteBtn" type="button">保存报价</button>
+    </div>
+  </div>
+
+  <!-- 驳回理由弹窗 -->
+  <div class="overlay" id="rejectOverlay"></div>
+  <div class="modal" id="rejectModal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="rejectTitle">驳回报价</div>
+        <div class="modal-sub" id="rejectSub">驳回后报价回到「待确认」，业务员可改价后重新提交</div>
+      </div>
+      <button class="modal-close" id="rejectClose" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>驳回理由（选填）</label>
+        <textarea class="textarea" id="fRejectReason" maxlength="200" placeholder="例如：毛利太低，请与客户重新谈价，目标单价不低于 190 元"></textarea>
+        <div class="error-text" id="rejectError">驳回理由不能超过 200 字</div>
+      </div>
+      <div class="text-muted fs-12 mt-8">驳回理由会回写给业务员，在报价详情的审批信息中可见。</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="rejectCancel" type="button">取消</button>
+      <button class="btn btn-primary" id="rejectConfirm" type="button">确定驳回</button>
+    </div>
+  </div>
+
+  <script src="../js/mock-data.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/api-backend.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    (function () {
+      const ok = Layout.init({
+        active: 'quotation', title: '报价管理', roles: ['sales', 'finance', 'manager'],
+        breadcrumb: ['业务管理', '报价管理']
+      });
+      if (!ok) return;
+
+      const user = Auth.current();
+      const canEdit = user.role === 'sales';
+      const isManager = user.role === 'manager';
+      const state = { meta: null, rows: [], selectedId: null, editing: null, guide: null, pending: [] };
+      const statusCls = { '待审批': 'tag-amber', '待确认': 'tag-gray', '已确认': 'tag-blue', '已转订单': 'tag-green', '已失效': 'tag-gray' };
+
+      const $ = id => document.getElementById(id);
+      const fCustomer = $('fCustomer'), fProduct = $('fProduct'), fQty = $('fQty'),
+        fPrice = $('fPrice'), fRemark = $('fRemark');
+
+      if (!canEdit) {
+        $('newBtn').style.display = 'none';
+        document.querySelector('.page-desc').textContent = isManager
+          ? '审批视图：低于红线价的报价显示为「待审批」，点开详情可审批通过（通过后由业务员转订单）或驳回'
+          : '只读视图：可查看报价明细与预估毛利，新增、改价与转单由业务员操作';
+      }
+
+      async function init() {
+        // 从待办提醒进入时带 ?status=待审批，直接落到待审批清单
+        const qs = new URLSearchParams(location.search);
+        const wantStatus = qs.get('status');
+        if (wantStatus && Array.from($('statusFilter').options).some(o => o.text === wantStatus)) {
+          $('statusFilter').value = wantStatus;
+        }
+        // 默认按报价日期看本月；从「待审批 / 已确认」待办进入时看全部，避免漏掉跨月单据
+        setDateRange(wantStatus === '待审批' || wantStatus === '已确认' ? 'all' : 'month');
+        const meta = await API.getMeta();
+        state.meta = meta;
+        $('customerFilter').innerHTML = '<option value="全部">全部客户</option>' +
+          meta.customers.map(c => `<option value="${c.id}">${Utils.esc(c.name)}</option>`).join('');
+        fCustomer.innerHTML = '<option value="">请选择客户</option>' +
+          meta.customers.map(c => `<option value="${c.id}">${Utils.esc(c.name)}（账期 ${c.term} 天）</option>`).join('');
+        // 已下架款式仍列在下方（保证老报价能回显），但不可作为新报价选择
+        fProduct.innerHTML = '<option value="">请选择款式</option>' +
+          meta.products.map(p => {
+            const off = p.onSale === false;
+            return `<option value="${p.id}" ${off ? 'disabled' : ''}>${Utils.esc(p.name)} · ${Utils.esc(p.category)}${off ? '（已下架）' : ''}</option>`;
+          }).join('');
+        await loadList();
+        await loadPending();
+      }
+
+      async function loadList(keepSelection) {
+        const filters = {
+          keyword: $('keyword').value.trim(),
+          status: $('statusFilter').value === '全部状态' ? '全部' : $('statusFilter').value,
+          customerId: $('customerFilter').value,
+          dateFrom: ($('fDateFrom') && $('fDateFrom').value) || '',
+          dateTo: ($('fDateTo') && $('fDateTo').value) || ''
+        };
+        const res = await API.getQuotations(filters);
+        state.rows = res.rows;
+        $('listCount').textContent = `共 ${res.rows.length} 条报价`;
+        if (!keepSelection || !state.rows.some(r => r.quoId === state.selectedId)) {
+          state.selectedId = null;
+        }
+        renderList();
+        renderDetail();
+      }
+
+      function renderList() {
+        const tbody = $('quoteTable');
+        if (!state.rows.length) {
+          tbody.innerHTML = `<tr><td colspan="8"><div class="empty"><div class="empty-title">没有匹配的报价</div><div class="empty-desc">调整筛选条件，或新增一张报价单</div></div></td></tr>`;
+          return;
+        }
+        tbody.innerHTML = state.rows.map(r => `
+          <tr class="quote-row ${r.quoId === state.selectedId ? 'is-selected' : ''}" data-id="${r.quoId}">
+            <td>
+              <div class="cell-main mono">${Utils.esc(r.no)}</div>
+              <div class="cell-sub">${Utils.esc(r.customerName)}</div>
+            </td>
+            <td>
+              <div class="cell-main">${Utils.esc(r.productName)}</div>
+              <div class="cell-sub">${Utils.esc(r.category)} · ${Utils.esc(r.spec)}</div>
+            </td>
+            <td class="t-right num">${Utils.number(r.qty)}</td>
+            <td class="t-right num">${Utils.money(r.price)}</td>
+            <td class="t-right num fw-600">${Utils.money(r.total, 0)}</td>
+            <td class="num" style="font-size:12px">${r.date}</td>
+            <td style="font-size:12px">${Utils.esc(r.salesmanName || '—')}</td>
+            <td><span class="tag ${statusCls[r.status] || 'tag-gray'}">${r.status}</span></td>
+          </tr>`).join('');
+        tbody.querySelectorAll('.quote-row').forEach(tr => tr.addEventListener('click', () => {
+          state.selectedId = Number(tr.dataset.id);
+          renderList();
+          renderDetail();
+        }));
+      }
+
+      function currentQuote() { return state.rows.find(r => r.quoId === state.selectedId); }
+
+      function renderDetail() {
+        const panel = $('detailPanel');
+        const q = currentQuote();
+        if (!q) {
+          panel.classList.remove('open');
+          panel.innerHTML = '';
+          return;
+        }
+        panel.classList.add('open');
+        /* 红线毛利率提示只给业务员（报价人）看，管理者与财务是审阅方，不提示其复核报价 */
+        const warn = canEdit && q.stdUnit > 0 && q.estimateMargin < 0.15;
+        /* 改价只属于「待确认」：已确认＝客户已接受的价，已转订单＝合同价，都只读 */
+        const editable = canEdit && q.status === '待确认';
+        const canVoid = canEdit && ['待确认', '待审批', '已确认'].indexOf(q.status) >= 0;
+        const canDelete = canEdit && q.status === '待确认';
+        const canConvert = canEdit && q.status === '已确认';
+        const canCopy = canEdit && q.status === '已失效';
+
+        /* 审批信息放到详情最上方，审批人一眼能看到申请理由，不用往下翻 */
+        const approveBox = q.approveStatus ? `<div class="notice ${q.approveStatus === '待审批' ? 'notice-warn' : q.approveStatus === '已通过' ? 'notice-info' : 'notice-warn'}" style="padding:10px 13px;margin-bottom:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r=".7" fill="currentColor"/></svg><span>审批状态：<strong>${Utils.esc(q.approveStatus)}</strong>${q.applyReason ? `　申请理由：<strong>${Utils.esc(q.applyReason)}</strong>` : '　申请理由：—'}${q.approveRemark ? `<br>${q.approveStatus === '已驳回' ? '驳回理由' : '审批意见'}：${Utils.esc(q.approveRemark)}` : ''}</span></div>` : '';
+
+        panel.innerHTML = `
+          <div class="detail-head">
+            <div class="flex items-center justify-between gap-8">
+              <span class="detail-no">${Utils.esc(q.no)}</span>
+              <div class="flex items-center gap-8">
+                <span class="tag ${statusCls[q.status] || 'tag-gray'}">${q.status}</span>
+                <button class="modal-close" id="closeDetailBtn" type="button" aria-label="关闭" title="关闭详情，回到报价列表">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="fs-12 text-muted mt-4">${Utils.esc(q.customerName)} · 报价日期 ${q.date}</div>
+            <div class="flex gap-8 mt-12 flex-wrap">
+              ${editable ? '<button class="btn btn-sm btn-primary" id="editBtn">改价</button>' : ''}
+              ${canEdit && q.status === '待确认' ? '<button class="btn btn-sm" id="confirmBtn">确认报价</button>' : ''}
+              ${canConvert ? '<button class="btn btn-sm" id="convertBtn">转订单</button>' : ''}
+              ${isManager && q.status === '待审批' ? '<button class="btn btn-sm btn-primary" id="approveBtn">审批通过</button><button class="btn btn-sm btn-ghost" id="rejectBtn">驳回</button>' : ''}
+              ${q.status === '已转订单' ? '<button class="btn btn-sm" id="viewOrderBtn">查看订单</button>' : ''}
+              ${canCopy ? '<button class="btn btn-sm btn-primary" id="copyBtn">复制为新报价</button>' : ''}
+              ${canVoid ? '<button class="btn btn-sm btn-ghost" id="voidBtn">作废</button>' : ''}
+              ${canDelete ? '<button class="btn btn-sm btn-ghost" id="deleteBtn" title="仅未发出的待确认报价可删除，其余请用作废">删除</button>' : ''}
+              <button class="btn btn-sm btn-ghost" id="syncDetailBtn" title="拉取最新单条报价详情">同步详情</button>
+            </div>
+          </div>
+          <div class="card-body" style="padding:16px 20px">
+            ${approveBox}${q.status === '已失效' && q.voidReason ? `<div class="notice notice-warn" style="padding:10px 13px;margin-bottom:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg><span>作废原因：<strong>${Utils.esc(q.voidReason)}</strong>${q.voidTime ? ('　作废时间：' + q.voidTime) : ''}</span></div>` : ''}
+            <div class="amount-hero">
+              <div class="ah-label">报价总额</div>
+              <div class="ah-value">${Utils.money(q.total)}</div>
+              <div class="ah-meta">
+                <span>${Utils.number(q.qty)} × ${Utils.money(q.price)}</span>
+                ${q.stdUnit ? `<span class="tag tag-teal no-dot">预估毛利率 ${Utils.pct(q.estimateMargin)}</span>` : '<span class="tag tag-gray no-dot">该款式暂无成本明细</span>'}
+              </div>
+            </div>
+            ${warn ? `<div class="notice notice-warn mt-12" style="padding:8px 11px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.8 3h15.6a2 2 0 0 0 1.8-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>预估毛利率低于 15%，建议复核成本后再报价。</span></div>` : ''}
+
+            <div class="desc-grid mt-16">
+              <div class="desc-item"><div class="dt">客户</div><div class="dd">${Utils.esc(q.customerName)}</div></div>
+              <div class="desc-item"><div class="dt">账期</div><div class="dd">${q.customerTerm} 天</div></div>
+              <div class="desc-item"><div class="dt">款式</div><div class="dd">${Utils.esc(q.productName)}</div></div>
+              <div class="desc-item"><div class="dt">规格</div><div class="dd">${Utils.esc(q.spec)}</div></div>
+              <div class="desc-item"><div class="dt">报价日期</div><div class="dd num">${q.date}</div></div>
+              <div class="desc-item"><div class="dt">业务员</div><div class="dd">${Utils.esc(q.salesmanName || '—')}${q.salesmanAccount ? `<span class="text-muted fs-12">（${Utils.esc(q.salesmanAccount)}）</span>` : ''}</div></div>
+              <div class="desc-item"><div class="dt">标准成本</div><div class="dd num">${q.stdUnit ? Utils.money(q.stdUnit) : '—'}</div></div>
+            </div>
+
+            ${q.remark ? `<div class="notice notice-info mt-12" style="padding:9px 12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r=".7" fill="currentColor"/></svg><span>${Utils.esc(q.remark)}</span></div>` : ''}
+          </div>`;
+
+        if (editable) {
+          $('editBtn')?.addEventListener('click', () => openModal(q));
+        }
+        $('confirmBtn')?.addEventListener('click', () => setStatus(q, '已确认'));
+        $('voidBtn')?.addEventListener('click', () => voidQuote(q));
+        $('copyBtn')?.addEventListener('click', () => copyQuote(q));
+        $('viewOrderBtn')?.addEventListener('click', () => {
+          toast(`报价 ${q.no} 已转为订单，正在打开订单管理`, 'info', 2200);
+          setTimeout(() => { location.href = 'order.html'; }, 600);
+        });
+        $('convertBtn')?.addEventListener('click', () => convert(q));
+        $('approveBtn')?.addEventListener('click', () => approveQuote(q, 'approve'));
+        $('rejectBtn')?.addEventListener('click', () => approveQuote(q, 'reject'));
+        $('deleteBtn')?.addEventListener('click', () => removeQuote(q));
+        $('closeDetailBtn')?.addEventListener('click', () => {
+          state.selectedId = null;
+          renderList();
+          renderDetail();
+        });
+        $('syncDetailBtn')?.addEventListener('click', async () => {
+          const btn = $('syncDetailBtn');
+          btn.disabled = true; btn.textContent = '同步中…';
+          try {
+            await loadList(true);
+            toast('已同步最新报价详情', 'success');
+          } catch (e) {
+            toast(e.message, 'error', 3200);
+            btn.disabled = false; btn.textContent = '同步详情';
+          }
+        });
+      }
+
+      async function setStatus(q, status) {
+        try {
+          await API.setQuotationStatus(q.quoId, status);
+          toast(`报价 ${q.no} 已更新为「${status}」`, 'success');
+          await loadList(true);
+        } catch (e) { toast(e.message, 'error'); }
+      }
+
+      /* 作废：单据保留、必须填原因，事后可追溯；作废后不再出现在转单入口 */
+      async function voidQuote(q) {
+        const reason = await UI.prompt({
+          title: `作废报价 ${q.no}`,
+          sub: `${q.customerName} · ${Utils.money(q.total)} · 作废后单据保留可查，不能再转订单`,
+          label: '作废原因',
+          placeholder: '例如：客户取消采购 / 价格没谈拢 / 录错重报',
+          required: true,
+          maxlength: 200,
+          okText: '确认作废',
+          danger: true
+        });
+        if (reason === null) return;
+        try {
+          await API.setQuotationStatus(q.quoId, '已失效', reason);
+          toast(`报价 ${q.no} 已作废`, 'success');
+          await loadList(true);
+        } catch (e) { toast(e.message, 'error', 3200); }
+      }
+
+      /* 复制为新报价：作废或过期的报价拿来改一改重报，比从零再填一遍省事 */
+      function copyQuote(q) {
+        openModal(null);
+        fCustomer.value = q.customerId;
+        fProduct.value = q.styleId;
+        fQty.value = q.qty;
+        fPrice.value = q.price;
+        fRemark.value = q.remark || '';
+        $('modalTitle').textContent = `复制报价 · 原 ${q.no}`;
+        loadGuide(q.styleId);
+        toast('已带入原报价的客户与款式，改完单价保存即生成新报价', 'info', 3200);
+      }
+
+      async function removeQuote(q) {
+        if (!(await UI.confirm({ title: '删除报价单', message: `确认删除报价单 ${q.no}？\n删除只用于未发出的草稿报价，删除后不可恢复；已确认或已作废的报价请用作废保留记录。`, okText: '删除', danger: true }))) return;
+        try {
+          await API.deleteQuotation(q.quoId);
+          toast('报价单已删除', 'success');
+          state.selectedId = null;
+          await loadList(true);
+        } catch (e) { toast(e.message, 'error', 3200); }
+      }
+
+      async function approveQuote(q, action) {
+        if (action === 'reject') { openReject(q); return; }
+        const tip = `确认通过报价 ${q.no}？\n通过后报价变为「已确认」并通知业务员，由业务员自行转订单，系统此时不生成销售订单。`;
+        if (!(await UI.confirm({ title: '通过报价审批', message: tip, okText: '通过审批' }))) return;
+        try {
+          const res = await API.approveQuotation(q.quoId, 'approve', '');
+          toast(res && res.msg ? res.msg : `已通过报价 ${q.no}`, 'success', 3600);
+          await Promise.all([loadPending(), loadList(true)]);
+        } catch (e) { toast(e.message, 'error', 3200); }
+      }
+
+      /* ---------- 驳回理由（选填）弹窗 ---------- */
+      function openReject(q) {
+        state.rejecting = q;
+        $('rejectTitle').textContent = `驳回报价 ${q.no}`;
+        $('rejectSub').textContent = `${Utils.esc(q.customerName)} · ${Utils.money(q.total)} · 驳回后回到「待确认」，业务员可改价后重新提交`;
+        $('fRejectReason').value = '';
+        $('rejectError').style.display = 'none';
+        $('rejectOverlay').classList.add('open');
+        $('rejectModal').classList.add('open');
+        setTimeout(() => $('fRejectReason').focus(), 120);
+      }
+
+      function closeReject() {
+        $('rejectOverlay').classList.remove('open');
+        $('rejectModal').classList.remove('open');
+        state.rejecting = null;
+      }
+
+      async function submitReject() {
+        const q = state.rejecting;
+        if (!q) return;
+        const reason = $('fRejectReason').value.trim();
+        if (reason.length > 200) {
+          $('rejectError').style.display = 'block';
+          return;
+        }
+        const btn = $('rejectConfirm');
+        btn.disabled = true; btn.textContent = '提交中…';
+        try {
+          const res = await API.approveQuotation(q.quoId, 'reject', reason);
+          toast(res && res.msg ? res.msg : `已驳回报价 ${q.no}`, 'success', 3600);
+          closeReject();
+          await Promise.all([loadPending(), loadList(true)]);
+        } catch (e) {
+          toast(e.message, 'error', 3200);
+        } finally {
+          btn.disabled = false; btn.textContent = '确定驳回';
+        }
+      }
+
+      /* ---------- 顶部「超红线报价待审批」清单（仅管理者） ---------- */
+      async function loadPending() {
+        const card = $('pendingCard');
+        if (!card) return;
+        if (!isManager) { card.style.display = 'none'; return; }
+        let rows = [];
+        try {
+          const d = await API.getApprovalPending();
+          rows = d.quotes || [];
+        } catch (e) { rows = []; }
+        state.pending = rows;
+        if (!rows.length) { card.style.display = 'none'; return; }
+        card.style.display = '';
+        $('pendingCount').textContent = `${rows.length} 单待审批`;
+        $('pendingTbody').innerHTML = rows.map(r => `
+          <tr>
+            <td><div class="mono" style="white-space:nowrap">${Utils.esc(r.quo_no || '')}</div><div class="fs-12 text-muted">${Utils.esc(r.cus_name || '—')}</div></td>
+            <td><div>${Utils.esc(r.style_name || '—')}</div><div class="fs-12 text-muted">${Utils.number(r.quote_num)} × ${Utils.money(r.quote_price)}</div></td>
+            <td class="t-right" style="white-space:nowrap">${Utils.money(r.total_amount)}</td>
+            <td class="fs-12">${Utils.esc(r.apply_reason || '—')}</td>
+            <td class="fs-12 text-muted" style="white-space:nowrap">${Utils.esc(r.create_time || '—')}</td>
+            <td class="t-center" style="white-space:nowrap">
+              <button class="btn-link" data-pending-ok="${r.quo_id}">通过</button>
+              <span class="sep"></span>
+              <button class="btn-link danger" data-pending-no="${r.quo_id}">驳回</button>
+            </td>
+          </tr>`).join('');
+        $('pendingTbody').querySelectorAll('[data-pending-ok]').forEach(btn => {
+          btn.addEventListener('click', () => pendingApprove(btn.dataset.pendingOk, 'approve'));
+        });
+        $('pendingTbody').querySelectorAll('[data-pending-no]').forEach(btn => {
+          btn.addEventListener('click', () => pendingApprove(btn.dataset.pendingNo, 'reject'));
+        });
+      }
+
+      async function pendingApprove(quoId, action) {
+        const row = (state.pending || []).find(r => String(r.quo_id) === String(quoId)) || {};
+        const no = row.quo_no || '';
+        if (action === 'approve') {
+          const tip = `确认通过报价 ${no}？\n通过后报价变为「已确认」并通知业务员，由业务员自行转订单，系统此时不生成销售订单。`;
+          if (!(await UI.confirm({ title: '通过报价审批', message: tip, okText: '通过审批' }))) return;
+          try {
+            const res = await API.approveQuotation(Number(quoId), 'approve', '');
+            toast(res && res.msg ? res.msg : `已通过报价 ${no}`, 'success', 3600);
+            await Promise.all([loadPending(), loadList(true)]);
+          } catch (e) { toast(e.message, 'error', 3200); }
+          return;
+        }
+        const why = await UI.prompt({
+          title: `驳回报价 ${no}`,
+          sub: `${row.cus_name || ''} · ${Utils.money(row.total_amount)} · 驳回后回到「待确认」，业务员可改价后重新提交`,
+          label: '驳回理由',
+          placeholder: '选填，会回写给业务员，例如：该价格已低于材料成本，请与客户重新谈',
+          multiline: true, maxlength: 200
+        });
+        if (why === null) return;
+        try {
+          const res = await API.approveQuotation(Number(quoId), 'reject', why);
+          toast(res && res.msg ? res.msg : `已驳回报价 ${no}`, 'success', 3600);
+          await Promise.all([loadPending(), loadList(true)]);
+        } catch (e) { toast(e.message, 'error', 3200); }
+      }
+
+      async function convert(q) {
+        if (!(await UI.confirm({ title: '转为销售订单', message: `确认将报价 ${q.no} 转为销售订单？\n转单后按 ${Utils.money(q.price)} × ${Utils.number(q.qty)} 锁定金额，报价状态变为「已转订单」。`, okText: '确认转单' }))) return;
+        try {
+          const res = await API.convertQuotation(q.quoId);
+          toast(`已生成销售订单 ${res.orderNo}`, 'success', 3200);
+          await loadList(true);
+        } catch (e) { toast(e.message, 'error', 3200); }
+      }
+
+      function openModal(q) {
+        state.editing = q || null;
+        $('modalTitle').textContent = q ? `改价 · ${q.no}` : '新增报价';
+        $('modalSub').textContent = q
+          ? `当前报价 ${Utils.money(q.price)} · 提交后自动重算总额`
+          : '填写客户、款式、数量与单价，系统自动计算报价总额与预估毛利';
+        $('saveQuoteBtn').textContent = q ? '保存改价' : '保存报价';
+        fCustomer.value = q ? q.customerId : '';
+        fProduct.value = q ? q.styleId : '';
+        fCustomer.disabled = !!q;
+        fProduct.disabled = !!q;
+        fQty.value = q ? q.qty : '';
+        fPrice.value = q ? q.price : '';
+        fRemark.value = q ? q.remark : '';
+        $('fApplyReason').value = (q && q.applyReason) ? q.applyReason : '';
+        $('applyReasonField').style.display = 'none';
+        $('applyReasonField').classList.remove('has-error');
+        [fCustomer, fProduct, fQty, fPrice].forEach(el => el.closest('.field').classList.remove('has-error'));
+        loadGuide(fProduct.value);
+        $('quoteOverlay').classList.add('open');
+        $('quoteModal').classList.add('open');
+        setTimeout(() => (q ? fPrice : fCustomer).focus(), 120);
+      }
+
+      function closeModal() {
+        $('quoteOverlay').classList.remove('open');
+        $('quoteModal').classList.remove('open');
+      }
+
+      function productById(id) { return (state.meta.products || []).find(p => p.id === id) || {}; }
+
+      /* 拉取该款式的建议指导价与红线价（后端按标准成本 + 毛利率口径计算，前端不写死阈值） */
+      async function loadGuide(styleId) {
+        state.guide = null;
+        if (styleId) {
+          try { state.guide = await API.getQuoteGuide(styleId); } catch (e) { state.guide = null; }
+        }
+        updateCalc();
+      }
+
+      function updateCalc() {
+        const qty = Number(fQty.value);
+        const price = Number(fPrice.value);
+        const g = state.guide;
+        const cost = (g && g.stdUnitCost) || Number(productById(fProduct.value).stdUnit || 0);
+        const target = g ? g.targetMargin : 0.30;
+        const redMargin = g ? g.redMargin : 0.15;
+        const suggested = (g && g.suggestedPrice) || (cost ? Math.ceil(cost / (1 - target) * 2) / 2 : 0);
+        const redLine = (g && g.redLinePrice) || (cost ? Math.ceil(cost / (1 - redMargin) * 100) / 100 : 0);
+        const total = qty > 0 && price > 0 ? qty * price : 0;
+        const margin = price > 0 ? (price - cost) / price : 0;
+        const belowRed = !!(price > 0 && cost && redLine && price < redLine);
+
+        $('calcTotal').textContent = Utils.money(total);
+        $('calcCost').textContent = cost ? Utils.money(cost) : '该款式暂无成本明细';
+        $('calcGuideLabel').textContent = `建议指导价（毛利率 ${Math.round(target * 100)}%）`;
+        $('calcRedLabel').textContent = `红线价（红线毛利率 ${Math.round(redMargin * 100)}%）`;
+        $('calcGuide').textContent = suggested ? Utils.money(suggested) : '—';
+        $('calcRed').textContent = redLine ? Utils.money(redLine) : '—';
+        $('calcGuide').style.color = 'var(--ink)';
+        $('calcRed').style.color = 'var(--danger)';
+        $('calcMargin').textContent = price > 0 && cost ? Utils.pct(margin) : '—';
+        $('calcMargin').style.color = belowRed || margin < 0
+          ? 'var(--danger)'
+          : (margin < target ? 'var(--warning)' : 'var(--success)');
+
+        $('marginWarn').style.display = price > 0 && cost && margin < target && !belowRed ? 'block' : 'none';
+        $('marginWarn').textContent = `预估毛利率低于建议指导价毛利率 ${Math.round(target * 100)}%，报价仍可保存，但毛利偏低，建议复核成本。`;
+        $('redWarn').style.display = belowRed ? 'block' : 'none';
+        $('redWarn').textContent = belowRed
+          ? `当前单价低于红线价 ${Utils.money(redLine)}（红线毛利率 ${Math.round(redMargin * 100)}%）。保存后将提交管理者审批，请在下方填写申请理由。`
+          : '';
+        $('applyReasonField').style.display = belowRed ? 'block' : 'none';
+
+        // 改到红线价以上时，自动清掉输入框上的「单价低于红线价！」报错
+        const priceErrEl = $('priceError');
+        if (priceErrEl && priceErrEl.textContent === '单价低于红线价！' && price > 0 && (!redLine || price >= redLine)) {
+          priceErrEl.textContent = '单价必须大于 0';
+          const pf = fPrice.closest('.field');
+          if (pf) pf.classList.remove('has-error');
+        }
+      }
+
+      [fQty, fPrice].forEach(el => el.addEventListener('input', updateCalc));
+      fProduct.addEventListener('change', () => loadGuide(fProduct.value));
+
+      function markError(el, msg) {
+        const field = el.closest('.field');
+        if (field) field.classList.add('has-error');
+        if (msg && el.id === 'fPrice') {
+          const err = $('priceError');
+          if (err) { err.textContent = msg; err.style.display = 'block'; }
+        }
+        el.focus();
+      }
+
+      async function save() {
+        const qty = Number(fQty.value), price = Number(fPrice.value);
+        [fCustomer, fProduct, fQty, fPrice].forEach(el => el.closest('.field').classList.remove('has-error'));
+        // 每次保存前把单价错误提示还原为默认文案，避免上一次的红线提示残留
+        const priceErr = $('priceError');
+        if (priceErr) priceErr.textContent = '单价必须大于 0';
+        if (!fCustomer.value) return markError(fCustomer);
+        if (!fProduct.value) return markError(fProduct);
+        if (!(qty > 0)) return markError(fQty);
+        if (!(price > 0)) return markError(fPrice);
+
+        // 红线毛利率：低于红线价需要填写申请理由，保存后转管理者审批（后端同样校验）
+        const redLine = state.guide ? state.guide.redLinePrice : 0;
+        const applyReason = $('fApplyReason').value.trim();
+        if (redLine && price < redLine) {
+          if (!applyReason) {
+            markError($('fApplyReason'), '低于红线价需填写申请理由');
+            toast(`单价低于红线价 ${Utils.money(redLine)}，请填写申请理由后提交管理者审批`, 'error', 3600);
+            return;
+          }
+        }
+
+        const btn = $('saveQuoteBtn');
+        btn.disabled = true;
+        btn.textContent = '提交中…';
+        try {
+          const res = await API.saveQuotation({
+            quoId: state.editing ? state.editing.quoId : null,
+            customerId: fCustomer.value,
+            productId: fProduct.value,
+            qty, price,
+            remark: fRemark.value.trim(),
+            applyReason: redLine && price < redLine ? applyReason : ''
+          });
+          if (res.approvalRequired) {
+            toast('报价已提交管理者审批，审批通过后可自行转订单', 'success', 3600);
+          } else {
+            toast(res.quote ? `报价 ${res.quote.no} 已保存` : '报价已保存', 'success');
+          }
+          closeModal();
+          state.selectedId = res.quoId;
+          await loadList(true);
+        } catch (e) {
+          toast(e.message, 'error', 3200);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = state.editing ? '保存改价' : '保存报价';
+        }
+      }
+
+      $('newBtn')?.addEventListener('click', () => openModal(null));
+      $('modalClose').addEventListener('click', closeModal);
+      $('modalCancel').addEventListener('click', closeModal);
+      $('quoteOverlay').addEventListener('click', closeModal);
+      $('saveQuoteBtn').addEventListener('click', save);
+      $('rejectClose').addEventListener('click', closeReject);
+      $('rejectCancel').addEventListener('click', closeReject);
+      $('rejectOverlay').addEventListener('click', closeReject);
+      $('rejectConfirm').addEventListener('click', submitReject);
+      document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        if ($('rejectModal').classList.contains('open')) { closeReject(); return; }
+        if ($('quoteModal').classList.contains('open')) { closeModal(); return; }
+        if ($('detailPanel').classList.contains('open')) {
+          state.selectedId = null;
+          renderList();
+          renderDetail();
+        }
+      });
+
+      $('searchBtn').addEventListener('click', () => loadList(true).catch(e => toast(e.message, 'error')));
+      $('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') loadList(true).catch(err => toast(err.message, 'error')); });
+      $('statusFilter').addEventListener('change', () => loadList(true).catch(e => toast(e.message, 'error')));
+      $('customerFilter').addEventListener('change', () => loadList(true).catch(e => toast(e.message, 'error')));
+      $('resetBtn').addEventListener('click', () => {
+        $('keyword').value = '';
+        $('statusFilter').value = '全部状态';
+        $('customerFilter').value = '全部';
+        setDateRange('month');
+        loadList(false).catch(e => toast(e.message, 'error'));
+      });
+
+      /* 时间快捷区间：本月 / 上月 / 全部（默认本月） */
+      function monthRange(offset) {
+        const now = new Date();
+        const first = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+        const last = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0);
+        const fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        return { from: fmt(first), to: fmt(last) };
+      }
+      function setDateRange(kind) {
+        const seg = $('dateSeg');
+        if (seg) [...seg.querySelectorAll('button')].forEach(b => b.classList.toggle('active', b.dataset.range === kind));
+        if (kind === 'all') {
+          $('fDateFrom').value = ''; $('fDateTo').value = '';
+        } else {
+          const r = monthRange(kind === 'last' ? -1 : 0);
+          $('fDateFrom').value = r.from; $('fDateTo').value = r.to;
+        }
+      }
+      $('dateSeg').addEventListener('click', e => {
+        const btn = e.target.closest('button[data-range]');
+        if (!btn) return;
+        setDateRange(btn.dataset.range);
+        loadList(true).catch(err => toast(err.message, 'error'));
+      });
+      ['fDateFrom', 'fDateTo'].forEach(id => $(id).addEventListener('change', () => {
+        const seg = $('dateSeg');
+        if (seg) [...seg.querySelectorAll('button')].forEach(b => b.classList.remove('active'));
+        loadList(true).catch(err => toast(err.message, 'error'));
+      }));
+
+      $('exportBtn').addEventListener('click', () => {
+        if (!state.rows.length) return toast('暂无可导出的报价', 'info');
+        const headers = ['报价单号', '客户', '款式', '数量', '报价单价', '报价总额', '状态', '报价日期', '业务员'];
+        const rows = state.rows.map(r => [r.no, r.customerName, r.productName, Number(r.qty), Number(r.price), Number(r.total), r.status, r.date, r.salesmanName || '—']);
+        const widths = [18, 24, 22, 8, 12, 13, 10, 13, 10];
+        API.exportXlsx('报价列表', headers, rows, widths, '报价列表')
+          .then(() => toast('报价列表已导出（Excel）', 'success'))
+          .catch(err => toast((err && err.message) || '导出失败，请稍后重试', 'error', 3600));
+      });
+
+      init().catch(e => toast(e.message || '页面初始化失败', 'error'));
+    })();
+  </script>
+</body>
+</html>

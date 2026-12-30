@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>基础档案 · 箱包成本核算与经营决策系统</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <style>
+    .tab-bar-wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .arc-code { font-family: var(--font-num); font-weight: 600; color: var(--ink); }
+    .table td.arc-remark { max-width: 170px; }
+    .table td.arc-remark span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .table td.arc-nowrap { white-space: nowrap; }
+    .form-grid .field .select, .form-grid .field .input { width: 100%; }
+    .cost-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 18px; }
+    .cost-item { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--line); padding: 8px 2px; font-size: 13px; }
+    .cost-item .k { color: var(--muted); }
+    .cost-item .v { font-family: var(--font-num); font-weight: 600; color: var(--ink); }
+    .cost-total { grid-column: 1 / -1; display: flex; justify-content: space-between; background: var(--brand-50); border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+    .cost-total .v { color: var(--brand-700); font-size: 16px; }
+    .form-grid .field-divider { grid-column: 1 / -1; padding: 14px 0 2px; border-top: 1px solid var(--line); }
+    .form-grid .field-divider label { font-size: 13px; }
+    @media (max-width: 760px) { .cost-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page-body" id="pageBody">
+        <div class="page-head">
+          <div>
+            <div class="page-title">基础档案</div>
+            <div class="page-desc">款式档案由财务维护、管理者可代管；供应商档案由财务维护；客户由业务员在「客户管理」中建档维护，客户档案仅供财务 / 管理者查询</div>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-primary" id="addBtn" style="display:none">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span id="addBtnText">新增</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="card fade-up">
+          <div class="tab-bar-wrap" style="padding:0 16px">
+            <div class="tabs" id="tabBar" style="border-bottom:none"></div>
+            <div class="fs-12 text-muted" id="tabHint"></div>
+          </div>
+          <div class="toolbar" style="border-top:1px solid var(--line)">
+            <div class="input-icon search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+              <input class="input" id="kw" placeholder="搜索编码 / 名称 / 联系人 / 电话">
+            </div>
+            <button class="btn btn-sm" id="searchBtn">查询</button>
+            <button class="btn btn-sm btn-ghost" id="resetBtn">重置</button>
+            <span class="spacer"></span>
+            <button class="btn btn-sm btn-ghost" id="refreshBtn">刷新</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead id="arcThead"></thead>
+              <tbody id="arcTbody">
+                <tr><td><div class="skeleton" style="height:38px;margin:8px"></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <div class="info" id="pageInfo">—</div>
+            <div class="pager">
+              <button class="btn btn-sm" id="prevPage">上一页</button>
+              <button class="btn btn-sm" id="nextPage">下一页</button>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- 新增 / 编辑档案 -->
+  <div class="overlay" id="formOverlay"></div>
+  <div class="modal modal-lg" id="formModal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="formTitle">新增</div>
+        <div class="modal-sub" id="formSub">—</div>
+      </div>
+      <button class="modal-close" id="formClose" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid" id="formFields"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="formCancel" type="button">取消</button>
+      <button class="btn btn-primary" id="formSave" type="button">保存</button>
+    </div>
+  </div>
+
+  <!-- 款式成本查看 -->
+  <div class="overlay" id="costOverlay"></div>
+  <div class="modal" id="costModal" role="dialog" aria-modal="true" style="width:min(520px,calc(100vw - 40px))">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="costModalTitle">款式成本</div>
+        <div class="modal-sub">数据取自该款式已维护的标准成本</div>
+      </div>
+      <button class="modal-close" id="costClose" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" id="costBody"></div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" id="costOk" type="button">知道了</button>
+    </div>
+  </div>
+
+  <script src="../js/mock-data.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/api-backend.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    (function () {
+      const ok = Layout.init({
+        active: 'archive', title: '基础档案', roles: ['sales', 'finance', 'manager'],
+        breadcrumb: ['基础数据', '基础档案']
+      });
+      if (!ok) return;
+
+      const me = Auth.current();
+      const $ = id => document.getElementById(id);
+
+      /* 各标签页配置：列、表单字段、权限、接口 */
+      const TABS = {
+        style: {
+          label: '款式档案', canWrite: me.role === 'finance' || me.role === 'manager',
+          hint: (me.role === 'finance' || me.role === 'manager') ? '财务维护款式档案、管理者可代管；已被成本 / 报价 / 订单引用的款式不可删除' : '当前角色仅可查询款式，维护由财务负责',
+          loader: () => API.listStyles(),
+          idKey: 'styleId', idField: 'styleId',
+          add: API.addStyle, update: API.updateStyle, remove: row => API.deleteStyle(row.styleId),
+          columns: [
+            { key: 'code', label: '款式编码', cls: 'arc-code arc-nowrap' },
+            { key: 'name', label: '款式名称', cls: 'arc-nowrap' },
+            { key: 'category', label: '品类', cls: 'arc-nowrap' },
+            { key: 'spec', label: '规格', cls: 'arc-nowrap' },
+            { key: 'unit', label: '单位', align: 'center' },
+            {
+              key: 'onSale', label: '状态', align: 'center',
+              fmt: r => r.onSale
+                ? '<span class="tag tag-green no-dot">上架</span>'
+                : '<span class="tag tag-gray no-dot">下架</span>'
+            },
+            { key: 'remark', label: '备注', ellipsis: true, cls: 'arc-remark' }
+          ],
+          fields: [
+            { key: 'code', label: '款式编码', req: true, placeholder: '如 BAG-001' },
+            { key: 'name', label: '款式名称', req: true, placeholder: '如 商务双肩背包' },
+            { key: 'category', label: '品类', placeholder: '如 双肩包 / 拉杆箱 / 女包' },
+            { key: 'spec', label: '规格', placeholder: '如 42×30×15cm' },
+            { key: 'unit', label: '单位', placeholder: '件', default: '件' },
+            {
+              key: 'onSale', label: '上架状态', type: 'select',
+              options: [{ v: 0, t: '下架（默认）' }, { v: 1, t: '上架' }], default: 0
+            },
+            { type: 'divider', label: '标准成本（元/件）· 可留空，后续在「成本核算」页补录' },
+            { type: 'cost', key: 'costMaterial', label: '直接材料', placeholder: '0.00' },
+            { type: 'cost', key: 'costLabor', label: '直接人工', placeholder: '0.00' },
+            { type: 'cost', key: 'costOutsource', label: '委外加工', placeholder: '0.00' },
+            { type: 'cost', key: 'costOverhead', label: '制造费用', placeholder: '0.00' },
+            { key: 'remark', label: '备注', type: 'textarea', span2: true }
+          ],
+          extra: { label: '成本', fn: viewCost },
+          toggleOnSale: true
+        },
+        customer: {
+          label: '客户档案', canWrite: false,
+          hint: '客户归属业务员：由业务员在「客户管理」中建档与维护，本页仅供财务 / 管理者查询',
+          loader: async () => (await API.listCustomers()).map(c => ({ ...c, address: c.region, creditDays: c.term })),
+          idKey: 'id', idField: 'customerId',
+          add: API.addCustomer, update: API.updateCustomer, remove: row => API.deleteCustomer(row.id),
+          columns: [
+            { key: 'code', label: '客户编码', cls: 'arc-code' },
+            { key: 'name', label: '客户名称' },
+            { key: 'contact', label: '联系人' },
+            { key: 'phone', label: '联系电话' },
+            { key: 'address', label: '地址', ellipsis: true },
+            { key: 'creditDays', label: '账期(天)', align: 'center' },
+            { key: 'status', label: '状态', align: 'center', tag: true }
+          ],
+          fields: [
+            { key: 'code', label: '客户编码', req: false, placeholder: '留空则系统自动生成（如 CUS-013）' },
+            { key: 'name', label: '客户名称', req: true, placeholder: '客户公司名称' },
+            { key: 'contact', label: '联系人', placeholder: '联系人姓名' },
+            { key: 'phone', label: '联系电话', placeholder: '手机号 / 座机' },
+            { key: 'address', label: '地址', placeholder: '收货 / 开票地址', span2: true },
+            { key: 'creditDays', label: '信用账期（天）', type: 'number', default: 30 },
+            { key: 'status', label: '状态', type: 'select', options: [{ v: 1, t: '启用' }, { v: 0, t: '停用' }], default: 1 }
+          ]
+        },
+        supplier: {
+          label: '供应商档案', canWrite: me.role === 'finance',
+          hint: me.role === 'finance'
+            ? '财务可新增 / 编辑 / 删除供应商；已被应付单引用的供应商不可删除'
+            : '当前角色仅可查询供应商，维护由财务负责',
+          loader: () => API.listSuppliers(),
+          idKey: 'id', idField: 'supplierId',
+          add: API.addSupplier, update: API.updateSupplier, remove: row => API.deleteSupplier(row.id),
+          columns: [
+            { key: 'code', label: '供应商编码', cls: 'arc-code' },
+            { key: 'name', label: '供应商名称' },
+            { key: 'contact', label: '联系人' },
+            { key: 'phone', label: '联系电话' },
+            { key: 'address', label: '地址', ellipsis: true },
+            { key: 'settleType', label: '结算方式', align: 'center' },
+            { key: 'supType', label: '类型', align: 'center' },
+            { key: 'materialCategory', label: '材料品类', align: 'center' },
+            { key: 'status', label: '状态', align: 'center', tag: true }
+          ],
+          fields: [
+            { key: 'code', label: '供应商编码', req: true, placeholder: '如 SUP-001' },
+            { key: 'name', label: '供应商名称', req: true, placeholder: '供应商公司名称' },
+            { key: 'supType', label: '供应商类型', type: 'select', options: [{ v: '材料供应商', t: '材料供应商' }, { v: '外发加工厂', t: '外发加工厂' }, { v: '综合', t: '综合' }], default: '综合' },
+            { key: 'materialCategory', label: '供应材料品类', type: 'select', options: [{ v: '', t: '不区分（综合）' }, { v: '面料', t: '面料' }, { v: '皮革', t: '皮革' }, { v: '五金', t: '五金' }, { v: '辅料', t: '辅料' }, { v: '箱壳', t: '箱壳' }, { v: '加工', t: '外发加工' }, { v: '其他', t: '其他' }], default: '' },
+            { key: 'contact', label: '联系人' },
+            { key: 'phone', label: '联系电话' },
+            { key: 'address', label: '地址', span2: true },
+            { key: 'settleType', label: '结算方式', placeholder: '如 月结 30 天 / 现款现货' },
+            { key: 'status', label: '状态', type: 'select', options: [{ v: 1, t: '启用' }, { v: 0, t: '停用' }], default: 1 }
+          ]
+        }
+      };
+
+      function visibleTabs() {
+        const r = me.role;
+        if (r === 'admin') return ['style', 'supplier'];
+        // 业务员：客户统一在「客户管理」维护，此处只保留只读的款式档案
+        if (r === 'sales') return ['style'];
+        // finance / manager：客户与款式可维护（财务）/代管（经理），供应商档案财务可写
+        return ['customer', 'style', 'supplier'];
+      }
+
+      const state = {
+        active: Utils.qs('tab') || null, rows: [], filtered: [], page: 1, pageSize: 10,
+        kw: '', editing: null
+      };
+
+      /* ---------- 标签栏 ---------- */
+      function renderTabs() {
+        const tabs = visibleTabs();
+        if (!state.active || !tabs.includes(state.active)) state.active = tabs[0];
+        $('tabBar').innerHTML = tabs.map(k =>
+          `<button class="tab ${k === state.active ? 'active' : ''}" data-tab="${k}">${TABS[k].label}</button>`).join('');
+        $('tabBar').querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
+          state.active = b.dataset.tab; state.page = 1; state.kw = ''; $('kw').value = '';
+          renderTabs(); applyTabUI(); load();
+        }));
+        applyTabUI();
+      }
+      function applyTabUI() {
+        const conf = TABS[state.active];
+        $('tabHint').textContent = conf.hint;
+        $('addBtn').style.display = conf.canWrite ? '' : 'none';
+        $('addBtnText').textContent = '新增' + conf.label.replace('档案', '');
+        $('formTitle').textContent = '新增' + conf.label.replace('档案', '');
+      }
+
+      /* ---------- 数据 ---------- */
+      async function load() {
+        const conf = TABS[state.active];
+        $('arcTbody').innerHTML = `<tr><td colspan="${conf.columns.length + 1}"><div class="skeleton" style="height:38px;margin:8px"></div></td></tr>`;
+        try {
+          state.rows = await conf.loader();
+          applyFilter();
+        } catch (e) {
+          state.rows = []; state.filtered = []; renderTable();
+          toast(e.message || '数据加载失败', 'error');
+        }
+      }
+      function applyFilter() {
+        const kw = state.kw.trim().toLowerCase();
+        state.filtered = state.rows.filter(r => {
+          if (!kw) return true;
+          return Object.values(r).some(v => String(v == null ? '' : v).toLowerCase().includes(kw));
+        });
+        state.page = 1;
+        renderTable();
+      }
+
+      /* ---------- 表格 ---------- */
+      function statusTag(v) {
+        return Number(v) === 0
+          ? '<span class="tag tag-gray no-dot">停用</span>'
+          : '<span class="tag tag-green no-dot">启用</span>';
+      }
+      function renderTable() {
+        const conf = TABS[state.active];
+        const showAct = !!conf.extra || conf.canWrite;
+        $('arcThead').innerHTML = '<tr>' + conf.columns.map(c =>
+          `<th class="${c.align === 'center' ? 't-center' : ''}">${c.label}</th>`).join('') +
+          (showAct ? '<th class="t-center" style="width:210px">操作</th>' : '') + '</tr>';
+        const tb = $('arcTbody');
+        const total = state.filtered.length;
+        const pages = Math.max(1, Math.ceil(total / state.pageSize));
+        if (state.page > pages) state.page = pages;
+        const start = (state.page - 1) * state.pageSize;
+        const pageRows = state.filtered.slice(start, start + state.pageSize);
+        const colCount = conf.columns.length + (showAct ? 1 : 0);
+
+        if (!pageRows.length) {
+          tb.innerHTML = `<tr><td colspan="${colCount}"><div class="empty"><div class="empty-title">暂无数据</div><div class="empty-desc">${conf.canWrite ? '点击右上角新增' : '当前角色无新增权限'}</div></div></td></tr>`;
+        } else {
+          tb.innerHTML = pageRows.map(r => {
+            const tds = conf.columns.map(c => {
+              let val = r[c.key];
+              if (typeof c.fmt === 'function') val = c.fmt(r);
+              else if (c.tag) val = statusTag(val);
+              else if (c.ellipsis) val = `<span title="${Utils.esc(val || '')}">${Utils.esc(val || '—')}</span>`;
+              else val = Utils.esc(val == null || val === '' ? '—' : val);
+              return `<td class="${c.cls || ''} ${c.align === 'center' ? 't-center' : ''}">${val}</td>`;
+            }).join('');
+            const acts = [];
+            if (conf.extra) acts.push(`<button class="btn-link" data-act="extra">${conf.extra.label}</button>`);
+            if (conf.canWrite) {
+              if (conf.toggleOnSale) {
+                const on = !!r.onSale;
+                acts.push(`<span class="sep"></span><button class="btn-link ${on ? 'danger' : ''}" data-act="toggle">${on ? '下架' : '上架'}</button>`);
+              }
+              acts.push(`<span class="sep"></span><button class="btn-link" data-act="edit">编辑</button>`);
+              acts.push(`<span class="sep"></span><button class="btn-link danger" data-act="del">删除</button>`);
+            }
+            const actTd = showAct ? `<td class="t-center"><div class="row-actions" style="justify-content:center">${acts.join('')}</div></td>` : '';
+            return `<tr data-id="${Utils.esc(r[conf.idKey])}">${tds}${actTd}</tr>`;
+          }).join('');
+          tb.querySelectorAll('tr[data-id]').forEach(tr => {
+            const id = tr.dataset.id;
+            tr.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', e => {
+              e.stopPropagation();
+              const row = state.filtered.find(x => String(x[conf.idKey]) === String(id));
+              if (!row) return;
+              if (btn.dataset.act === 'edit') openForm(row);
+              if (btn.dataset.act === 'del') doDelete(row);
+              if (btn.dataset.act === 'toggle') toggleStatus(row);
+              if (btn.dataset.act === 'extra') conf.extra.fn(row);
+            }));
+          });
+        }
+        $('pageInfo').textContent = `共 ${total} 条 · 第 ${state.page}/${pages} 页`;
+        $('prevPage').disabled = state.page <= 1;
+        $('nextPage').disabled = state.page >= pages;
+      }
+
+      /* ---------- 新增 / 编辑表单 ---------- */
+      function openForm(row) {
+        const conf = TABS[state.active];
+        state.editing = row || null;
+        state.baseCost = null;
+        $('formTitle').textContent = (row ? '编辑' : '新增') + conf.label.replace('档案', '');
+        $('formSub').textContent = row
+          ? `正在编辑：${row.name || row.code}`
+          : (state.active === 'style' ? '带 * 为必填项；新款式默认下架，成本可先留空' : '带 * 为必填项，保存后立即生效');
+        $('formFields').innerHTML = conf.fields.map(f => {
+          if (f.type === 'divider') {
+            return `<div class="field span-2 field-divider"><label style="font-weight:600;color:var(--text-2)">${f.label}</label></div>`;
+          }
+          let val = row ? (row[f.key] != null ? row[f.key] : '') : (f.default != null ? f.default : '');
+          // 布尔字段（如款式上架状态）在 select 里按 1 / 0 匹配
+          if (typeof val === 'boolean') val = val ? 1 : 0;
+          const span = f.span2 ? ' span-2' : '';
+          let input = '';
+          if (f.type === 'textarea') {
+            input = `<textarea class="textarea" id="f_${f.key}" placeholder="${Utils.esc(f.placeholder || '')}">${Utils.esc(val)}</textarea>`;
+          } else if (f.type === 'select') {
+            input = `<select class="select" id="f_${f.key}">${f.options.map(o => `<option value="${o.v}" ${String(val) === String(o.v) ? 'selected' : ''}>${o.t}</option>`).join('')}</select>`;
+          } else if (f.type === 'cost') {
+            input = `<input class="input" id="f_${f.key}" type="number" min="0" step="0.01" placeholder="${Utils.esc(f.placeholder || '0.00')}" value="">`;
+          } else {
+            input = `<input class="input" id="f_${f.key}" type="${f.type === 'number' ? 'number' : 'text'}" ${f.type === 'number' ? `min="0" step="${f.step || 1}"` : ''} placeholder="${Utils.esc(f.placeholder || '')}" value="${Utils.esc(val)}">`;
+          }
+          return `<div class="field${span}"><label>${f.label}${f.req ? ' <span class="req">*</span>' : ''}</label>${input}<div class="error-text">请填写${f.label}</div></div>`;
+        }).join('');
+        $('formOverlay').classList.add('open');
+        $('formModal').classList.add('open');
+        if (state.active === 'style' && row) fillCost(row.styleId);
+      }
+
+      /* 编辑款式时回填已有标准成本，并记录基线用于判断是否真的改过 */
+      async function fillCost(styleId) {
+        try {
+          const c = await API.getCostByStyle(styleId);
+          const set = (k, v) => { const el = $('f_' + k); if (el) el.value = Number(v || 0).toFixed(2); };
+          set('costMaterial', c.material_cost);
+          set('costLabor', c.labor_cost);
+          set('costOutsource', c.outsource_cost);
+          set('costOverhead', c.other_cost);
+          state.baseCost = {
+            material: Number(c.material_cost || 0),
+            labor: Number(c.labor_cost || 0),
+            outsource: Number(c.outsource_cost || 0),
+            overhead: Number(c.other_cost || 0),
+            mats: (c.materials || []).map(m => ({
+              category: m.category, sup_id: m.sup_id, amount: Number(m.amount || 0), remark: m.remark || ''
+            }))
+          };
+        } catch (e) { /* 该款式尚无成本明细，保持空值 */ }
+      }
+      function closeForm() {
+        $('formOverlay').classList.remove('open');
+        $('formModal').classList.remove('open');
+        state.editing = null;
+      }
+      async function saveForm() {
+        const conf = TABS[state.active];
+        const payload = {};
+        const cost = {};
+        let bad = false;
+        for (const f of conf.fields) {
+          if (f.type === 'divider') continue;
+          const el = $('f_' + f.key);
+          if (!el) continue;
+          let v = el.value;
+          if (f.type === 'number' || f.type === 'cost') v = v === '' ? null : Number(v);
+          if (f.type === 'cost') { cost[f.key] = v == null ? 0 : v; continue; }
+          payload[f.key] = v;
+          const fieldWrap = el.closest('.field');
+          if (f.req && (v == null || String(v).trim() === '')) { fieldWrap.classList.add('has-error'); bad = true; }
+          else fieldWrap.classList.remove('has-error');
+        }
+        if (bad) { toast('请完善必填项', 'error'); return; }
+        const btn = $('formSave');
+        btn.disabled = true; btn.textContent = '保存中…';
+        let styleId = state.editing ? state.editing[conf.idKey] : null;
+        try {
+          if (state.editing) {
+            payload[conf.idField] = state.editing[conf.idKey];
+            await conf.update(payload);
+          } else {
+            const d = await conf.add(payload);
+            styleId = d && d.style_id ? d.style_id : null;
+          }
+          // 款式表单里的标准成本（仅款式档案 tab 有这套字段）
+          let costMsg = '';
+          if (state.active === 'style' && styleId) {
+            try { costMsg = await saveCostFromForm(cost, styleId); }
+            catch (e) { costMsg = '成本保存失败：' + e.message; }
+          }
+          closeForm();
+          await load();
+          if (costMsg) toast(costMsg, /失败/.test(costMsg) ? 'error' : 'success', 3600);
+          else toast(state.editing ? '已更新' : '新增成功', 'success');
+        } catch (e) { toast(e.message, 'error', 3600); }
+        finally { btn.disabled = false; btn.textContent = '保存'; }
+      }
+
+      /* 把款式表单里的四项成本落成标准成本；未改动时不重写，避免冲掉成本核算页里的材料构成细拆 */
+      async function saveCostFromForm(cost, styleId) {
+        const any = ['costMaterial', 'costLabor', 'costOutsource', 'costOverhead'].some(k => Number(cost[k] || 0) > 0);
+        const base = state.baseCost;
+        if (!any) {
+          return base ? '成本未填写，原标准成本保持不变（需清空请到成本核算页操作）' : '';
+        }
+        const material = Number(cost.costMaterial || 0);
+        const same = base && ['costMaterial', 'costLabor', 'costOutsource', 'costOverhead'].every(k => {
+          const key = { costMaterial: 'material', costLabor: 'labor', costOutsource: 'outsource', costOverhead: 'overhead' }[k];
+          return Math.abs(Number(cost[k] || 0) - Number(base[key] || 0)) < 0.001;
+        });
+        if (same) return '';
+        let mats;
+        if (base && Math.abs(material - base.material) < 0.001) {
+          mats = base.mats;   // 材料金额没动，沿用原有材料构成
+        } else if (material > 0) {
+          mats = [{ category: '其他', amount: material, remark: '款式档案录入' }];
+        } else {
+          mats = [];
+        }
+        await API.saveStyleCost(styleId, {
+          material,
+          labor: Number(cost.costLabor || 0),
+          overhead: Number(cost.costOverhead || 0),
+          outsourcing: Number(cost.costOutsource || 0),
+          materials: mats
+        });
+        const split = (base && Math.abs(material - base.material) < 0.001) ? '已保留原材料构成' : '材料成本作为一项「其他」记入，可在成本核算页细拆';
+        return '标准成本已保存（' + split + '）';
+      }
+
+      /* 上架 / 下架 */
+      async function toggleStatus(row) {
+        const next = !row.onSale;
+        const ok = await UI.confirm({
+          title: next ? '上架款式' : '下架款式',
+          sub: `${row.code} · ${row.name}`,
+          message: next
+            ? '上架后该款式可进入正常报价流程；已存在的报价与订单不受影响。'
+            : '下架后该款式不再出现在新的报价选款中；历史报价与订单的成本、毛利不受影响。',
+          okText: next ? '上架' : '下架',
+          danger: !next
+        });
+        if (!ok) return;
+        try {
+          await API.setStyleStatus(row.styleId, next);
+          toast(next ? '款式已上架' : '款式已下架', 'success');
+          await load();
+        } catch (e) { toast(e.message, 'error', 3600); }
+      }
+      async function doDelete(row) {
+        const conf = TABS[state.active];
+        const name = row.name || row.code || '';
+        if (!(await UI.confirm({ title: `删除${conf.label.replace('档案', '')}`, message: `确认删除${conf.label.replace('档案', '')}「${name}」？已被业务数据引用时无法删除。`, okText: '删除', danger: true }))) return;
+        try {
+          await conf.remove(row);
+          toast('删除成功', 'success');
+          await load();
+        } catch (e) { toast(e.message, 'error', 3600); }
+      }
+
+      /* ---------- 款式成本查看 ---------- */
+      function openCost() { $('costOverlay').classList.add('open'); $('costModal').classList.add('open'); }
+      function closeCost() { $('costOverlay').classList.remove('open'); $('costModal').classList.remove('open'); }
+      async function viewCost(row) {
+        $('costModalTitle').textContent = '款式成本 · ' + (row.name || row.code);
+        $('costBody').innerHTML = '<div class="empty"><div class="empty-desc">正在读取标准成本…</div></div>';
+        openCost();
+        try {
+          const c = await API.getCostByStyle(row.styleId);
+          const item = (k, label) => `<div class="cost-item"><span class="k">${label}</span><span class="v">${Utils.money(c[k] || 0)}</span></div>`;
+          $('costBody').innerHTML = `<div class="cost-grid">
+            ${item('material_cost', '直接材料')}
+            ${item('labor_cost', '直接人工')}
+            ${item('other_cost', '制造费用')}
+            ${item('outsource_cost', '委外加工')}
+            <div class="cost-total"><span>总成本</span><span class="v">${Utils.money(c.total_cost || 0)}</span></div>
+          </div>`;
+        } catch (e) {
+          $('costBody').innerHTML = `<div class="notice notice-warn">${Utils.esc(e.message)}</div>`;
+        }
+      }
+
+      /* ---------- 事件 ---------- */
+      $('addBtn').addEventListener('click', () => openForm(null));
+      $('formClose').addEventListener('click', closeForm);
+      $('formCancel').addEventListener('click', closeForm);
+      $('formOverlay').addEventListener('click', closeForm);
+      $('formSave').addEventListener('click', saveForm);
+      $('costClose').addEventListener('click', closeCost);
+      $('costOk').addEventListener('click', closeCost);
+      $('costOverlay').addEventListener('click', closeCost);
+      $('searchBtn').addEventListener('click', () => { state.kw = $('kw').value; state.page = 1; applyFilter(); });
+      $('kw').addEventListener('keydown', e => { if (e.key === 'Enter') $('searchBtn').click(); });
+      $('resetBtn').addEventListener('click', () => { state.kw = ''; $('kw').value = ''; state.page = 1; applyFilter(); });
+      $('refreshBtn').addEventListener('click', () => load().catch(e => toast(e.message, 'error')));
+      $('prevPage').addEventListener('click', () => { if (state.page > 1) { state.page--; renderTable(); } });
+      $('nextPage').addEventListener('click', () => { state.page++; renderTable(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeForm(); closeCost(); } });
+
+      renderTabs();
+      load().catch(e => toast(e.message || '初始化失败', 'error'));
+    })();
+  </script>
+</body>
+</html>
+

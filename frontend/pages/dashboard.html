@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>经营看板 · 箱包成本核算与经营决策系统</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <style>
+    .alert-list { display: flex; flex-direction: column; }
+    .alert-row { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+    .alert-row:last-child { border-bottom: none; }
+    .alert-row:hover { background: var(--surface-2); }
+    .alert-avatar { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: var(--danger-bg); color: var(--danger); font-size: 12px; font-weight: 700; flex: none; }
+    .alert-main { min-width: 0; flex: 1; }
+    .alert-name { font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .alert-meta { font-size: 11px; color: var(--muted); margin-top: 1px; }
+    .alert-amount { text-align: right; flex: none; }
+    .alert-amount .amt { font-size: 13px; font-weight: 650; color: var(--danger); font-variant-numeric: tabular-nums; }
+    .alert-amount .days { font-size: 10.5px; color: var(--muted); }
+  </style>
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page-body" id="pageBody">
+        <div class="page-head">
+          <div>
+            <div class="page-title">经营看板</div>
+            <div class="page-desc">收入、成本、毛利与应收风险一屏掌握 · 数据更新于 <span id="updateTime">--:--</span></div>
+          </div>
+          <div class="page-actions">
+            <button class="btn" id="refreshBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              刷新
+            </button>
+            <button class="btn" id="exportBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              导出
+            </button>
+          </div>
+        </div>
+
+        <div class="kpi-grid fade-up" id="kpiGrid">
+          <div class="kpi"><div class="skeleton" style="height:12px;width:70px"></div><div class="skeleton" style="height:30px;width:130px;margin-top:12px"></div><div class="skeleton" style="height:11px;width:90px;margin-top:12px"></div></div>
+          <div class="kpi"><div class="skeleton" style="height:12px;width:70px"></div><div class="skeleton" style="height:30px;width:130px;margin-top:12px"></div><div class="skeleton" style="height:11px;width:90px;margin-top:12px"></div></div>
+          <div class="kpi"><div class="skeleton" style="height:12px;width:70px"></div><div class="skeleton" style="height:30px;width:130px;margin-top:12px"></div><div class="skeleton" style="height:11px;width:90px;margin-top:12px"></div></div>
+          <div class="kpi"><div class="skeleton" style="height:12px;width:70px"></div><div class="skeleton" style="height:30px;width:130px;margin-top:12px"></div><div class="skeleton" style="height:11px;width:90px;margin-top:12px"></div></div>
+        </div>
+
+        <div class="mt-16 fade-up d1">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">收入、成本与回款趋势<span class="sub" id="trendSub">按月</span></div>
+              <span class="tag tag-teal no-dot" id="trendRange">—</span>
+            </div>
+            <div class="card-body" style="padding:14px 12px 8px">
+              <div class="chart" id="trendChart"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-16 fade-up d1" id="profitTrendCard" style="display:none">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">月度利润趋势<span class="sub">收入 / 标准成本 / 毛利 · 近 6 个月</span></div>
+              <span class="tag tag-teal no-dot" id="profitRange">—</span>
+            </div>
+            <div class="card-body" style="padding:14px 12px 8px">
+              <div class="chart" id="profitTrendChart" style="height:280px"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-2-1 mt-16 fade-up d2">
+          <div class="card" id="categoryCard">
+            <div class="card-head">
+              <div class="card-title">品类毛利率<span class="sub" id="categorySub">按款式报价均价与标准成本</span></div>
+              <a class="btn-link" href="report.html">查看报表 →</a>
+            </div>
+            <div class="card-body" style="padding:14px 12px 8px">
+              <div class="chart" id="categoryChart" style="height:262px"></div>
+            </div>
+          </div>
+          <div class="card" id="overdueCard" style="display:flex;flex-direction:column">
+            <div class="card-head">
+              <div class="card-title">逾期应收预警<span class="sub" id="overdueSub">—</span></div>
+              <a class="btn-link" href="fund.html?type=AR&status=已逾期">全部台账 →</a>
+            </div>
+            <div class="alert-list" id="overdueList" style="flex:1"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-2-1 mt-16 fade-up d3">
+          <div class="card" id="customerRankCard">
+            <div class="card-head">
+              <div class="card-title"><span id="rankCardTitle">客户销售排行</span><span class="sub" id="rankCardSub">按订单成交总额 TOP10</span></div>
+              <a class="btn-link" href="report.html">销售报表 →</a>
+            </div>
+            <div class="card-body" style="padding:14px 12px">
+              <div class="table-wrap">
+                <table class="table table-compact">
+                  <thead><tr><th id="rankIdxTh" style="width:46px">#</th><th id="rankNameTh">客户</th><th class="t-center">订单数</th><th class="t-right">成交总额</th></tr></thead>
+                  <tbody id="customerRankList">
+                    <tr><td colspan="4"><div class="empty"><div class="empty-desc">加载中…</div></div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="card" id="orderStatusCard">
+            <div class="card-head">
+              <div class="card-title">订单付款状态分布<span class="sub">按已收金额划分</span></div>
+            </div>
+            <div class="card-body" style="padding:14px 12px 8px">
+              <div class="chart" id="orderStatusChart" style="height:262px"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-16 fade-up d3" id="salesmanRankCard">
+          <div class="card-head">
+            <div class="card-title">本月业务员销售排行<span class="sub">本月成交总额 · 按订单创建人统计 TOP10</span></div>
+            <a class="btn-link" href="report.html">销售报表 →</a>
+          </div>
+          <div class="card-body" style="padding:14px 12px">
+            <div class="table-wrap">
+              <table class="table table-compact">
+                <thead><tr><th style="width:46px">#</th><th>业务员</th><th class="t-center">订单数</th><th class="t-right">成交总额</th><th class="t-right">占本月成交</th></tr></thead>
+                <tbody id="salesmanRankList">
+                  <tr><td colspan="5"><div class="empty"><div class="empty-desc">加载中…</div></div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="notice notice-info mt-16">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r=".7" fill="currentColor"/></svg>
+          <span id="rangeNote">口径说明：收入取订单成交金额，成本取款式标准成本 × 订单数量。</span>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="../js/mock-data.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/api-backend.js"></script>
+  <script src="../js/layout.js"></script>
+  <script src="../js/lib/echarts.min.js"></script>
+  <script>
+    (function () {
+      const ok = Layout.init({
+        active: 'dashboard', title: '经营看板', roles: ['sales', 'finance', 'manager'],
+        breadcrumb: ['经营概览', '经营看板']
+      });
+      if (!ok) return;
+
+      // 角色分组：SALES 仅加载 monthly_sales / customer_rank 与本人订单；F/M 专属卡片与接口才请求
+      const me = Auth.current() || {};
+      const role = me.role || '';
+      const isFM = role === 'finance' || role === 'manager';
+      const isManager = role === 'manager';
+
+      const state = { data: null, extras: {} };
+      const charts = {};
+      const C = { teal: '#14657a', brass: '#c08a4a', danger: '#c94a4a', line: '#eef3f5' };
+
+      const $ = id => document.getElementById(id);
+      const tooltipStyle = {
+        backgroundColor: '#fff', borderColor: '#e3eaee', borderWidth: 1,
+        textStyle: { color: '#3c5a68', fontSize: 12 }, extraCssText: 'box-shadow:0 8px 28px rgba(16,42,55,.12);border-radius:10px;'
+      };
+
+      function initChart(id) {
+        const el = $(id);
+        if (!el) return null;
+        if (!window.echarts) {
+          el.innerHTML = '<div class="empty"><div class="empty-title">图表库未加载</div></div>';
+          return null;
+        }
+        if (charts[id]) charts[id].dispose();
+        charts[id] = echarts.init(el);
+        return charts[id];
+      }
+
+      function renderKPI(d) {
+        const k = d.kpi;
+        if (!isFM) {
+          // 业务员视图：KPI 仅基于本人订单数据集（getDashboard 中 orderDataset 已按后端权限限本人）
+          $('kpiGrid').innerHTML = [
+            `<div class="kpi kpi-accent">
+              <div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/></svg>本月营业收入</div>
+              <div class="kpi-value">${Utils.money(k.revenue, 0)}</div>
+              <div class="kpi-meta"><span>本月 ${k.orderCount} 张订单 · 标准成本口径</span></div>
+            </div>`,
+            `<div class="kpi kpi-brass">
+              <div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 14.5c.7 1.2 2.2 2 4 2s3.3-.8 4-2M9 9.5h.01M15 9.5h.01"/></svg>本月营业成本</div>
+              <div class="kpi-value">${Utils.money(k.cost, 0)}</div>
+              <div class="kpi-meta"><span>标准成本 × 本月订单数量</span></div>
+            </div>`,
+            `<div class="kpi">
+              <div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 20V10M6 20v-4M18 20V4"/></svg>本月毛利额</div>
+              <div class="kpi-value">${Utils.money(k.gross, 0)}</div>
+              <div class="kpi-meta"><span>毛利率 ${Utils.pct(k.margin)}</span></div>
+            </div>`,
+            `<div class="kpi">
+              <div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>本月订单数</div>
+              <div class="kpi-value">${k.orderCount}</div>
+              <div class="kpi-meta"><span>仅统计本月本人创建的订单</span></div>
+            </div>`
+          ].join('');
+          return;
+        }
+        $('kpiGrid').innerHTML = [
+          `<div class="kpi kpi-accent">
+            <div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/></svg>本月营业收入</div>
+            <div class="kpi-value">${Utils.money(k.revenue, 0)}</div>
+            <div class="kpi-meta"><span>本月 ${k.orderCount} 张订单 · 本月回款 ${Utils.money(k.received, 0)}</span></div>
+          </div>`,
+          `<div class="kpi kpi-brass">
+            <div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 14.5c.7 1.2 2.2 2 4 2s3.3-.8 4-2M9 9.5h.01M15 9.5h.01"/></svg>本月毛利额</div>
+            <div class="kpi-value">${Utils.money(k.gross, 0)}</div>
+            <div class="kpi-meta"><span>本月营业成本 ${Utils.money(k.cost, 0)}</span></div>
+          </div>`,
+          `<div class="kpi">
+            <div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 20V10M6 20v-4M18 20V4"/></svg>本月综合毛利率</div>
+            <div class="kpi-value">${Utils.pct(k.margin)}</div>
+            <div class="kpi-meta"><span>本月亏损款式 ${k.lossCount} 个 · 月度报价 ${k.quoteCount} 份</span></div>
+          </div>`,
+          `<div class="kpi kpi-danger">
+            <div class="kpi-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.8 3h15.6a2 2 0 0 0 1.8-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>逾期应收（截至今日）</div>
+            <div class="kpi-value" style="color:var(--danger)">${Utils.money(k.overdueAmount, 0)}</div>
+            <div class="kpi-meta"><span class="tag tag-red no-dot">${k.overdueCount} 笔逾期</span><span>本月待发货 ${k.shippingCount} 单</span></div>
+          </div>`
+        ].join('');
+      }
+
+      function renderTrend(d) {
+        const chart = initChart('trendChart');
+        $('trendRange').textContent = d.trend.length ? `${d.trend[0].month} ～ ${d.trend[d.trend.length - 1].month}` : '暂无数据';
+        if (!chart) return;
+        chart.setOption({
+          color: [C.teal, C.brass, '#3e93a8'],
+          tooltip: {
+            trigger: 'axis', ...tooltipStyle,
+            formatter: params => {
+              const t = d.trend[params[0].dataIndex];
+              return `<div style="font-weight:600;margin-bottom:6px">${t.month}</div>
+                <div style="display:flex;justify-content:space-between;gap:24px"><span>销售</span><b>${Utils.money(t.revenue)}</b></div>
+                <div style="display:flex;justify-content:space-between;gap:24px"><span>回款</span><b>${Utils.money(t.received)}</b></div>
+                <div style="display:flex;justify-content:space-between;gap:24px"><span>成本</span><b>${Utils.money(t.cost)}</b></div>`;
+            }
+          },
+          legend: { top: 0, right: 10, itemWidth: 10, itemHeight: 10, textStyle: { color: '#6b8493', fontSize: 11.5 }, icon: 'roundRect' },
+          grid: { left: 52, right: 18, top: 36, bottom: 26 },
+          xAxis: {
+            type: 'category', data: d.trend.map(t => t.label), boundaryGap: false,
+            axisLine: { lineStyle: { color: '#e3eaee' } }, axisTick: { show: false },
+            axisLabel: { color: '#8fa2ad', fontSize: 11 }
+          },
+          yAxis: {
+            type: 'value', splitLine: { lineStyle: { color: C.line, type: 'dashed' } },
+            axisLabel: { color: '#8fa2ad', fontSize: 10.5, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }
+          },
+          series: [
+            {
+              name: '销售收入', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6,
+              lineStyle: { width: 2.4, color: C.teal }, itemStyle: { color: C.teal, borderWidth: 2, borderColor: '#fff' },
+              areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(20,101,122,.20)' }, { offset: 1, color: 'rgba(20,101,122,.015)' }]) },
+              data: d.trend.map(t => t.revenue)
+            },
+            {
+              name: '回款', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5,
+              lineStyle: { width: 2, color: '#3e93a8', type: 'dotted' }, itemStyle: { color: '#3e93a8', borderWidth: 2, borderColor: '#fff' },
+              data: d.trend.map(t => t.received)
+            },
+            {
+              name: '营业成本', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5,
+              lineStyle: { width: 2, color: C.brass, type: 'dashed' }, itemStyle: { color: C.brass, borderWidth: 2, borderColor: '#fff' },
+              data: d.trend.map(t => t.cost)
+            }
+          ]
+        });
+      }
+
+      /* 按角色显隐 F/M 专属卡片；sales 仅保留趋势图与客户排行（排行卡占满整行） */
+      function applyRoleVisibility() {
+        ['categoryCard', 'overdueCard', 'orderStatusCard', 'profitTrendCard'].forEach(id => {
+          const el = $(id);
+          if (el) el.style.display = isFM ? '' : 'none';
+        });
+        const rankCard = $('customerRankCard');
+        if (rankCard) rankCard.style.gridColumn = isFM ? '' : '1 / -1';
+        // 业务员销售排行卡：仅老板（财务/管理者）看，业务员已在下方「本月我的业绩」看本人
+        const smRankCard = $('salesmanRankCard');
+        if (smRankCard) smRankCard.style.display = isFM ? '' : 'none';
+        // 排行模块按角色切换：F/M 看客户销售排行；SALES 只看本人业绩（接口已按本人 + 当月过滤）
+        const rankTitle = $('rankCardTitle'), rankSub = $('rankCardSub'), rankNameTh = $('rankNameTh'), rankIdxTh = $('rankIdxTh');
+        if (rankTitle) rankTitle.textContent = isFM ? '本月客户销售排行' : '本月我的业绩';
+        if (rankSub) rankSub.textContent = isFM
+          ? '本月成交总额 TOP10'
+          : '本月本人订单成交额（当月口径）';
+        if (rankNameTh) rankNameTh.textContent = isFM ? '客户' : '业务员';
+        // 业务员只显示本人一行，排名序号无意义，隐藏「#」列
+        if (rankIdxTh) rankIdxTh.style.display = isFM ? '' : 'none';
+        // 趋势卡片说明：业务员看到的是历史全部月份，避免与实际数据口径混淆
+        const trendSub = $('trendSub');
+        if (trendSub) trendSub.textContent = '按月 · 全历史（不受当月口径限制）';
+        // 品类毛利卡片：财务/管理者看本月成交均价
+        const catSub = $('categorySub');
+        if (catSub) catSub.textContent = isFM ? '本月成交均价 vs 标准成本' : '按款式报价均价与标准成本';
+      }
+
+      /* 月度利润趋势（GET /api/dashboard/profit_trend，仅 F/M） */
+      function renderProfitTrend(d) {
+        const chart = initChart('profitTrendChart');
+        const rows = d.profitTrend || [];
+        $('profitRange').textContent = rows.length ? `${rows[0].month} ～ ${rows[rows.length - 1].month}` : '暂无数据';
+        if (!chart) return;
+        if (!rows.length) {
+          chart.clear();
+          $('profitTrendChart').innerHTML = '<div class="empty"><div class="empty-title">暂无利润趋势数据</div><div class="empty-desc">订单确认并维护标准成本后按月统计</div></div>';
+          return;
+        }
+        chart.setOption({
+          color: [C.teal, C.brass, '#2f9e8f'],
+          tooltip: {
+            trigger: 'axis', ...tooltipStyle,
+            formatter: params => {
+              const t = rows[params[0].dataIndex];
+              return `<div style="font-weight:600;margin-bottom:6px">${t.month}</div>
+                <div style="display:flex;justify-content:space-between;gap:24px"><span>销售收入</span><b>${Utils.money(t.sales)}</b></div>
+                <div style="display:flex;justify-content:space-between;gap:24px"><span>标准成本</span><b>${Utils.money(t.cost)}</b></div>
+                <div style="display:flex;justify-content:space-between;gap:24px"><span>毛利额</span><b>${Utils.money(t.gross)}</b></div>
+                <div style="display:flex;justify-content:space-between;gap:24px"><span>毛利率</span><b>${Utils.pct(t.margin)}</b></div>`;
+            }
+          },
+          legend: { top: 0, right: 10, itemWidth: 10, itemHeight: 10, textStyle: { color: '#6b8493', fontSize: 11.5 }, icon: 'roundRect' },
+          grid: { left: 52, right: 18, top: 36, bottom: 26 },
+          xAxis: {
+            type: 'category', data: rows.map(t => t.label), boundaryGap: true,
+            axisLine: { lineStyle: { color: '#e3eaee' } }, axisTick: { show: false },
+            axisLabel: { color: '#8fa2ad', fontSize: 11 }
+          },
+          yAxis: {
+            type: 'value', splitLine: { lineStyle: { color: C.line, type: 'dashed' } },
+            axisLabel: { color: '#8fa2ad', fontSize: 10.5, formatter: v => v >= 10000 ? (v / 10000) + '万' : v }
+          },
+          series: [
+            { name: '销售收入', type: 'bar', barMaxWidth: 22, itemStyle: { color: C.teal, borderRadius: [4, 4, 0, 0] }, data: rows.map(t => t.sales) },
+            { name: '标准成本', type: 'bar', barMaxWidth: 22, itemStyle: { color: C.brass, borderRadius: [4, 4, 0, 0] }, data: rows.map(t => t.cost) },
+            { name: '毛利额', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2.4, color: '#2f9e8f' }, itemStyle: { color: '#2f9e8f', borderWidth: 2, borderColor: '#fff' }, data: rows.map(t => t.gross) }
+          ]
+        });
+      }
+
+      function renderCategory(d) {
+        const chart = initChart('categoryChart');
+        if (!chart) return;
+        if (!d.category.length) {
+          chart.clear();
+          $('categoryChart').innerHTML = '<div class="empty"><div class="empty-title">暂无可比品类</div><div class="empty-desc">需要款式已有成本明细与报价</div></div>';
+          return;
+        }
+        const rows = d.category.slice().sort((a, b) => a.margin - b.margin);
+        chart.setOption({
+          tooltip: {
+            trigger: 'axis', axisPointer: { type: 'shadow' }, ...tooltipStyle,
+            formatter: params => {
+              const r = rows[params[0].dataIndex];
+              return `<div style="font-weight:600;margin-bottom:6px">${r.name}</div>
+                <div style="display:flex;justify-content:space-between;gap:26px"><span>款式数</span><b>${r.count}</b></div>
+                <div style="display:flex;justify-content:space-between;gap:26px"><span>报价均价合计</span><b>${Utils.money(r.price)}</b></div>
+                <div style="display:flex;justify-content:space-between;gap:26px"><span>标准成本合计</span><b>${Utils.money(r.cost)}</b></div>
+                <div style="display:flex;justify-content:space-between;gap:26px"><span>毛利率</span><b style="color:${r.margin < 0 ? C.danger : C.teal}">${Utils.pct(r.margin)}</b></div>`;
+            }
+          },
+          grid: { left: 82, right: 54, top: 8, bottom: 22 },
+          xAxis: {
+            type: 'value', axisLine: { show: false }, axisTick: { show: false },
+            splitLine: { lineStyle: { color: C.line, type: 'dashed' } },
+            axisLabel: { color: '#8fa2ad', fontSize: 10.5, formatter: v => v + '%' }
+          },
+          yAxis: {
+            type: 'category', data: rows.map(r => r.name), axisTick: { show: false },
+            axisLine: { show: false }, axisLabel: { color: '#3c5a68', fontSize: 12 }
+          },
+          series: [{
+            type: 'bar', barWidth: 16,
+            data: rows.map(r => ({
+              value: +(r.margin * 100).toFixed(1),
+              itemStyle: { color: r.margin < 0 ? C.danger : C.teal, borderRadius: [0, 4, 4, 0] }
+            })),
+            label: { show: true, position: 'right', fontSize: 11.5, fontWeight: 600, formatter: p => p.value + '%', color: '#6b8493' }
+          }]
+        });
+      }
+
+      function renderOverdue(d) {
+        const el = $('overdueList');
+        $('overdueSub').textContent = `${d.kpi.overdueCount} 笔 · ${Utils.money(d.kpi.overdueAmount, 0)}`;
+        if (!d.overdueList.length) {
+          el.innerHTML = `<div class="empty"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="empty-title">暂无逾期应收</div><div class="empty-desc">所有应收均在账期内</div></div>`;
+          return;
+        }
+        el.innerHTML = d.overdueList.map(r => `
+          <a class="alert-row" href="fund.html?type=AR&status=已逾期">
+            <span class="alert-avatar">${Utils.esc(String(r.customerName).slice(0, 1))}</span>
+            <span class="alert-main">
+              <span class="alert-name">${Utils.esc(r.customerName)}</span>
+              <span class="alert-meta">${Utils.esc(r.orderNo)} · 到期 ${r.dueDate}</span>
+            </span>
+            <span class="alert-amount">
+              <span class="amt">${Utils.money(r.balance, 0)}</span>
+              <span class="days">逾期 ${r.overdueDays} 天 · ${r.aging}</span>
+            </span>
+          </a>`).join('');
+      }
+
+      /* 客户销售排行（GET /api/dashboard/customer_rank，S/F/M） */
+      function renderCustomerRank(rows) {
+        const tb = $('customerRankList');
+        if (!rows || !rows.length) {
+          tb.innerHTML = '<tr><td colspan="4"><div class="empty"><div class="empty-desc">暂无成交客户，订单确认后自动统计</div></div></td></tr>';
+          return;
+        }
+        const max = Math.max(...rows.map(r => Number(r.total_amount) || 0), 1);
+        tb.innerHTML = rows.slice(0, 10).map((r, i) => {
+          const amt = Number(r.total_amount) || 0;
+          const bar = Math.max(2, Math.round(amt / max * 100));
+          const rankCls = i < 3 ? 'tag tag-amber no-dot' : 'tag tag-gray no-dot';
+          return `<tr>
+            <td><span class="${rankCls}" style="min-width:22px;display:inline-block;text-align:center">${i + 1}</span></td>
+            <td>
+              <div class="cell-main">${Utils.esc(r.cus_name || '—')}</div>
+              <div style="margin-top:4px;height:4px;background:var(--surface-2);border-radius:2px;overflow:hidden"><i style="display:block;height:100%;width:${bar}%;background:var(--brand-600)"></i></div>
+            </td>
+            <td class="t-center num">${r.order_count}</td>
+            <td class="t-right num fw-600">${Utils.money(amt)}</td>
+          </tr>`;
+        }).join('');
+      }
+
+      /* 业务员销售排行（GET /api/dashboard/salesman_rank，S/F/M）；SALES 看板使用，仅业务员维度、不含客户明细，且只有本人一行故不排名 */
+      function renderSalesmanRank(rows) {
+        const tb = $('customerRankList');
+        if (!rows || !rows.length) {
+          tb.innerHTML = '<tr><td colspan="3"><div class="empty"><div class="empty-desc">暂无成交订单，订单确认后自动统计</div></div></td></tr>';
+          return;
+        }
+        const max = Math.max(...rows.map(r => Number(r.total_amount) || 0), 1);
+        tb.innerHTML = rows.slice(0, 10).map((r) => {
+          const amt = Number(r.total_amount) || 0;
+          const bar = Math.max(2, Math.round(amt / max * 100));
+          const name = Utils.esc(r.salesman_name || r.salesman_username || '—');
+          const sub = r.salesman_username
+            ? `<div style="margin-top:2px;font-size:11.5px;color:var(--muted)">${Utils.esc(r.salesman_username)}</div>`
+            : '';
+          return `<tr>
+            <td>
+              <div class="cell-main">${name}</div>
+              ${sub}
+              <div style="margin-top:4px;height:4px;background:var(--surface-2);border-radius:2px;overflow:hidden"><i style="display:block;height:100%;width:${bar}%;background:var(--brand-600)"></i></div>
+            </td>
+            <td class="t-center num">${r.order_count}</td>
+            <td class="t-right num fw-600">${Utils.money(amt)}</td>
+          </tr>`;
+        }).join('');
+      }
+
+      /* 老板看板：本月业务员销售排行（GET /api/dashboard/salesman_rank?month=YYYY-MM，F/M 看全部业务员） */
+      function renderBossSalesmanRank(rows) {
+        const tb = $('salesmanRankList');
+        if (!tb) return;
+        if (!rows || !rows.length) {
+          tb.innerHTML = '<tr><td colspan="5"><div class="empty"><div class="empty-desc">本月暂无成交订单，订单创建后自动统计</div></div></td></tr>';
+          return;
+        }
+        const sum = rows.reduce((a, r) => a + (Number(r.total_amount) || 0), 0);
+        const max = Math.max(...rows.map(r => Number(r.total_amount) || 0), 1);
+        tb.innerHTML = rows.slice(0, 10).map((r, i) => {
+          const amt = Number(r.total_amount) || 0;
+          const share = sum > 0 ? amt / sum : 0;
+          const bar = Math.max(2, Math.round(amt / max * 100));
+          const rankCls = i < 3 ? 'tag tag-amber no-dot' : 'tag tag-gray no-dot';
+          const name = Utils.esc(r.salesman_name || r.salesman_username || '—');
+          const sub = r.salesman_username
+            ? `<div style="margin-top:2px;font-size:11.5px;color:var(--muted)">${Utils.esc(r.salesman_username)}</div>`
+            : '';
+          return `<tr>
+            <td><span class="${rankCls}" style="min-width:22px;display:inline-block;text-align:center">${i + 1}</span></td>
+            <td>
+              <div class="cell-main">${name}</div>
+              ${sub}
+              <div style="margin-top:4px;height:4px;background:var(--surface-2);border-radius:2px;overflow:hidden"><i style="display:block;height:100%;width:${bar}%;background:var(--brand-600)"></i></div>
+            </td>
+            <td class="t-center num">${r.order_count}</td>
+            <td class="t-right num fw-600">${Utils.money(amt)}</td>
+            <td class="t-right num">${Utils.pct(share)}</td>
+          </tr>`;
+        }).join('');
+      }
+
+      /* 订单付款状态分布（GET /api/dashboard/order_status，F/M） */
+      function renderOrderStatusDist(rows) {
+        const chart = initChart('orderStatusChart');
+        if (!chart) return;
+        const data = (rows || []).map(r => ({ name: r.name || r.pay_status || '未知', value: Number(r.value) || 0 })).filter(d => d.value > 0);
+        if (!data.length) {
+          chart.clear();
+          chart.setOption({ title: { text: '暂无订单', left: 'center', top: 'center', textStyle: { color: 'var(--muted)', fontSize: 13, fontWeight: 400 } } });
+          return;
+        }
+        chart.setOption({
+          tooltip: { trigger: 'item', formatter: '{b}：{c} 单（{d}%）' },
+          legend: { bottom: 0, icon: 'circle', textStyle: { fontSize: 12 } },
+          color: ['#14657a', '#2f9e8f', '#e0a13a', '#d9534f', '#7a8699'],
+          series: [{
+            type: 'pie', radius: ['42%', '68%'], center: ['50%', '44%'],
+            avoidLabelOverlap: true,
+            itemStyle: { borderColor: '#fff', borderWidth: 2 },
+            label: { show: true, formatter: '{b}\n{c}单', fontSize: 11 },
+            data
+          }]
+        });
+      }
+
+      function loadExtras() {
+        // F/M 看客户销售排行；SALES 改看业务员销售排行（按业务员聚合，不暴露客户明细）；order_status 仅 F/M
+        if (isFM) {
+          const m = (state.data && state.data.curMonth) || undefined;
+          API.getCustomerRank(m).then(rows => {
+            state.extras.customerRank = rows || [];
+            renderCustomerRank(rows);
+          }).catch(() => {
+            $('customerRankList').innerHTML = '<tr><td colspan="4"><div class="empty"><div class="empty-desc">客户排行暂不可用</div></div></td></tr>';
+          });
+          API.getSalesmanRank(m).then(rows => {
+            state.extras.salesmanRank = rows || [];
+            renderBossSalesmanRank(rows);
+          }).catch(() => {
+            const tb = $('salesmanRankList');
+            if (tb) tb.innerHTML = '<tr><td colspan="5"><div class="empty"><div class="empty-desc">业务员排行暂不可用</div></div></td></tr>';
+          });
+        } else {
+          API.getSalesmanRank().then(rows => {
+            state.extras.salesmanRank = rows || [];
+            renderSalesmanRank(rows);
+          }).catch(() => {
+            $('customerRankList').innerHTML = '<tr><td colspan="3"><div class="empty"><div class="empty-desc">业务员排行暂不可用</div></div></td></tr>';
+          });
+        }
+        if (isFM) {
+          const m = (state.data && state.data.curMonth) || undefined;
+          API.getOrderStatusDist(m).then(rows => {
+            state.extras.orderStatus = rows || [];
+            renderOrderStatusDist(rows);
+          }).catch(() => {
+            const c = initChart('orderStatusChart');
+            if (c) c.clear();
+          });
+        }
+      }
+
+      function render(d) {
+        applyRoleVisibility();
+        renderKPI(d);
+        renderTrend(d);
+        if (isFM) {
+          renderCategory(d);
+          renderOverdue(d);
+          renderProfitTrend(d);
+        }
+        $('rangeNote').textContent = '口径说明：' + d.note;
+        const now = new Date();
+        const p = n => String(n).padStart(2, '0');
+        $('updateTime').textContent = `${p(now.getHours())}:${p(now.getMinutes())}`;
+        requestAnimationFrame(() => Object.values(charts).forEach(c => c && c.resize()));
+      }
+
+      /* 管理者待审批提醒已统一放到顶栏铃铛左侧，看板不再重复展示 */
+
+      async function load(showToast) {
+        try {
+          const data = await API.getDashboard();
+          state.data = data;
+          render(data);
+          loadExtras();
+          if (showToast) toast('看板数据已刷新', 'success', 1500);
+        } catch (e) {
+          toast(e.message || '看板数据加载失败', 'error');
+        }
+      }
+
+      $('refreshBtn').addEventListener('click', () => load(true));
+
+      $('exportBtn').addEventListener('click', async () => {
+        const d = state.data;
+        if (!d) return toast('暂无可导出的数据', 'info');
+        const btn = $('exportBtn');
+        const k = d.kpi || {};
+        const p2 = n => String(n).padStart(2, '0');
+        const now = new Date();
+        const stamp = `${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}`;
+        const timeText = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())} ${p2(now.getHours())}:${p2(now.getMinutes())}`;
+        const roleName = { sales: '业务员', finance: '财务人员', manager: '管理者', admin: '管理员' }[role] || role;
+
+        const sheets = [];
+
+        /* 1. 经营总览 */
+        const ov = [
+          ['统计口径', d.note || '—', '报表、看板、智能体共用同一计算规则'],
+          ['导出时间', timeText, `导出人：${me.name || me.username || '—'}（${roleName}）`]
+        ];
+        if (isFM) {
+          ov.push(
+            ['本月营业收入', k.revenue, '订单成交金额，不含已取消订单'],
+            ['本月营业成本', k.cost, '材料 + 人工 + 制造 + 外发，按标准成本 × 订单数量'],
+            ['本月毛利额', k.gross, '营业收入 − 营业成本'],
+            ['本月综合毛利率', Utils.pct(k.margin), '毛利额 ÷ 营业收入'],
+            ['本月订单数', k.orderCount, '本月确认的销售订单张数'],
+            ['本月回款', k.received, '本月实际核销到账金额'],
+            ['本月净应收', k.receivable, '本月销售 − 本月回款'],
+            ['逾期应收金额', k.overdueAmount, '截至导出时点，已过账期未收回余额'],
+            ['逾期笔数', k.overdueCount, '按订单应收到期日判定'],
+            ['亏损款式数', k.lossCount, '本月成交均价低于标准成本的款式'],
+            ['本月报价份数', k.quoteCount, '含待审批与已转订单'],
+            ['本月待发货', k.shippingCount, '已确认未发货订单']
+          );
+        } else {
+          ov.push(
+            ['本月营业收入', k.revenue, '本人订单成交金额'],
+            ['本月营业成本', k.cost, '本人订单对应标准成本'],
+            ['本月毛利额', k.gross, '营业收入 − 营业成本'],
+            ['本月毛利率', Utils.pct(k.margin), '毛利额 ÷ 营业收入'],
+            ['本月订单数', k.orderCount, '本人本月确认订单'],
+            ['本月回款', k.received, '本人订单本月回款'],
+            ['逾期应收金额', k.overdueAmount, '本人客户逾期余额（如需明细请找财务）'],
+            ['逾期笔数', k.overdueCount, '本人客户逾期订单数']
+          );
+        }
+        sheets.push({ name: '经营总览', headers: ['指标', '数值', '说明'], rows: ov, widths: [22, 20, 62] });
+
+        /* 2. 收入 / 回款 / 成本趋势 */
+        const trendRows = (d.trend || []).map(t => {
+          const gross = (Number(t.revenue) || 0) - (Number(t.cost) || 0);
+          const margin = Number(t.revenue) ? gross / Number(t.revenue) : 0;
+          return [t.month, Number(t.revenue) || 0, Number(t.received) || 0, Number(t.cost) || 0, gross, Utils.pct(margin)];
+        });
+        sheets.push({
+          name: '收入回款趋势',
+          headers: ['月份', '销售收入', '回款', '营业成本', '毛利额', '毛利率'],
+          rows: trendRows,
+          widths: [12, 15, 15, 15, 15, 10]
+        });
+
+        /* 3. 月度利润趋势（F/M） */
+        if (isFM && (d.profitTrend || []).length) {
+          sheets.push({
+            name: '月度利润趋势',
+            headers: ['月份', '销售收入', '标准成本', '毛利额', '毛利率'],
+            rows: d.profitTrend.map(t => [t.month, Number(t.sales) || 0, Number(t.cost) || 0, Number(t.gross) || 0, Utils.pct(t.margin)]),
+            widths: [12, 15, 15, 15, 10]
+          });
+        }
+
+        /* 4. 品类毛利（F/M） */
+        if (isFM && (d.category || []).length) {
+          sheets.push({
+            name: '品类毛利',
+            headers: ['品类', '款式数', '报价均价合计', '标准成本合计', '毛利额', '毛利率'],
+            rows: (d.category || []).slice().sort((a, b) => (a.margin || 0) - (b.margin || 0)).map(r => [
+              r.name, Number(r.count) || 0, Number(r.price) || 0, Number(r.cost) || 0,
+              (Number(r.price) || 0) - (Number(r.cost) || 0), Utils.pct(r.margin)
+            ]),
+            widths: [18, 10, 18, 18, 15, 10]
+          });
+        }
+
+        /* 5. 逾期应收明细（F/M） */
+        if (isFM) {
+          sheets.push({
+            name: '逾期应收明细',
+            headers: ['客户', '订单号', '到期日', '应收余额', '逾期天数', '账龄区间'],
+            rows: (d.overdueList || []).map(r => [
+              r.customerName || '—', r.orderNo || '—', r.dueDate || '—',
+              Number(r.balance) || 0, Number(r.overdueDays) || 0, r.aging || '—'
+            ]),
+            widths: [26, 18, 13, 15, 11, 14]
+          });
+        }
+
+        /* 6. 销售排行（F/M 客户维度；业务员看本人/业务员维度） */
+        if (isFM) {
+          sheets.push({
+            name: '客户销售排行',
+            headers: ['排名', '客户', '订单数', '成交额'],
+            rows: (state.extras.customerRank || []).slice(0, 20).map((r, i) => [
+              i + 1, r.cus_name || '—', Number(r.order_count) || 0, Number(r.total_amount) || 0
+            ]),
+            widths: [8, 30, 10, 16]
+          });
+          const smRows = (state.extras.salesmanRank || []).slice(0, 20);
+          const smSum = smRows.reduce((a, r) => a + (Number(r.total_amount) || 0), 0);
+          sheets.push({
+            name: '业务员销售排行',
+            headers: ['排名', '业务员', '登录账号', '订单数', '成交额', '占本月成交'],
+            rows: smRows.map((r, i) => [
+              i + 1, r.salesman_name || '—', r.salesman_username || '—',
+              Number(r.order_count) || 0, Number(r.total_amount) || 0,
+              smSum > 0 ? (Math.round((Number(r.total_amount) || 0) / smSum * 1000) / 10) + '%' : '0%'
+            ]),
+            widths: [8, 16, 16, 10, 16, 14]
+          });
+        } else {
+          sheets.push({
+            name: '本月我的业绩',
+            headers: ['业务员', '登录账号', '订单数', '成交额'],
+            rows: (state.extras.salesmanRank || []).slice(0, 20).map((r) => [
+              r.salesman_name || '—', r.salesman_username || '—', Number(r.order_count) || 0, Number(r.total_amount) || 0
+            ]),
+            widths: [18, 18, 10, 16]
+          });
+        }
+
+        /* 7. 订单付款状态分布（F/M） */
+        if (isFM && (state.extras.orderStatus || []).length) {
+          const all = state.extras.orderStatus || [];
+          const total = all.reduce((s, r) => s + (Number(r.value) || 0), 0) || 1;
+          sheets.push({
+            name: '订单付款分布',
+            headers: ['付款状态', '订单数', '占比'],
+            rows: all.map(r => {
+              const n = Number(r.value) || 0;
+              return [r.name || r.pay_status || '未知', n, Math.round(n / total * 1000) / 10];
+            }),
+            widths: [16, 12, 14]
+          });
+        }
+
+        const fname = isFM ? `经营看板_${stamp}` : `经营看板_业务员_${stamp}`;
+        btn.disabled = true;
+        try {
+          await API.exportWorkbook(fname, sheets);
+          toast(`已导出 Excel（${sheets.length} 个工作表）`, 'success');
+        } catch (e) {
+          toast(e.message || '导出失败，请稍后重试', 'error', 3600);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      window.addEventListener('resize', Utils.debounce(() => {
+        Object.values(charts).forEach(c => c && c.resize());
+      }, 160));
+
+      applyRoleVisibility();
+      load(false);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>审计日志 · 箱包成本核算与经营决策系统</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <style>
+    .log-time { font-family: var(--font-num); font-size: 11.5px; white-space: nowrap; }
+    .log-detail { font-family: var(--font-num); font-size: 11px; color: var(--muted); max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .log-detail[title] { cursor: help; }
+    .log-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+    .log-filters .field { min-width: 150px; }
+    .log-filters label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  </style>
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="app-main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page-body" id="pageBody">
+        <div class="page-head">
+          <div>
+            <div class="page-title">审计日志</div>
+            <div class="page-desc">记录登录、建号、改权限、改参数、导出与各类业务写操作；日志只增不改，管理员也无法删除</div>
+          </div>
+        </div>
+
+        <div class="card fade-up">
+          <div class="toolbar" style="align-items:flex-end">
+            <div class="log-filters">
+              <div class="field">
+                <label>操作人</label>
+                <input class="input" id="fUser" placeholder="账号或姓名">
+              </div>
+              <div class="field">
+                <label>动作关键词</label>
+                <input class="input" id="fAction" placeholder="如 登录 / 新增订单 / 修改成本">
+              </div>
+              <div class="field">
+                <label>开始日期</label>
+                <input class="input" id="fStart" type="date">
+              </div>
+              <div class="field">
+                <label>结束日期</label>
+                <input class="input" id="fEnd" type="date">
+              </div>
+              <button class="btn btn-sm btn-primary" id="searchBtn">查询</button>
+              <button class="btn btn-sm btn-ghost" id="resetBtn">重置</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th style="width:150px">时间</th>
+                  <th style="width:140px">操作人</th>
+                  <th style="width:80px" class="t-center">角色</th>
+                  <th style="width:190px">动作</th>
+                  <th>详情</th>
+                  <th style="width:120px">来源 IP</th>
+                </tr>
+              </thead>
+              <tbody id="logTbody">
+                <tr><td colspan="6"><div class="skeleton" style="height:38px;margin:8px"></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <div class="info" id="pageInfo">—</div>
+            <div class="pager" id="pager"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="../js/api.js"></script>
+  <script src="../js/api-backend.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    (function () {
+      const ok = Layout.init({
+        active: 'audit', title: '审计日志', roles: ['admin'],
+        breadcrumb: ['系统管理', '审计日志']
+      });
+      if (!ok) return;
+
+      const $ = id => document.getElementById(id);
+      const ROLE_LABEL = { ADMIN: '管理员', SALES: '业务员', FINANCE: '财务', MANAGER: '管理者' };
+      const state = { page: 1, pageSize: 20 };
+
+      // 把记录里的技术写法翻译成业务说法，界面只出现中文
+      const ACTION_MAP = [
+        [/LOGIN_OK/, '登录成功'], [/LOGIN_FAIL/, '登录失败'], [/EXPORT/, '数据导出'],
+        [/\/user\//, '账号管理'], [/\/config\//, '修改参数配置'],
+        [/\/customer\//, '客户资料变更'], [/\/supplier\//, '供应商资料变更'],
+        [/\/style\//, '款式资料变更'], [/\/cost\//, '成本核算变更'],
+        [/\/quotation\//, '报价单操作'], [/\/order\//, '订单操作'],
+        [/\/receive|apply/, '回款操作'], [/\/payable|\/pay_record/, '应付与付款操作'],
+        [/\/agent\//, '智能体问答']
+      ];
+      const KEY_CN = {
+        style_id: '款式', style_code: '款式编码', style_name: '款式名称', cus_id: '客户', sup_id: '供应商',
+        order_id: '订单', order_num: '数量', order_price: '单价', order_amount: '金额',
+        material_cost: '材料成本', labor_cost: '人工成本', other_cost: '制造费用', outsource_cost: '委外加工',
+        quote_price: '报价', pay_money: '付款金额', pay_date: '付款日期', ap_id: '应付单',
+        username: '账号', role_code: '角色', status: '状态', keyword: '关键词', materials: '材料明细',
+        labor: '人工', overhead: '制造', outsourcing: '委外', remark: '备注', cost_id: '成本单'
+      };
+
+      function actionText(action) {
+        const a = String(action || '');
+        for (const [re, t] of ACTION_MAP) if (re.test(a)) return t;
+        return '业务写入';
+      }
+
+      const roleCn = t => String(t || '').replace(/\b(ADMIN|SALES|FINANCE|MANAGER)\b/g, m => ROLE_LABEL[m] || m);
+
+      function detailText(detail) {
+        let s = String(detail || '').replace(/^HTTP\s+\d+\s*/, '').trim();
+        if (!s) return '—';
+        if (s.charAt(0) === '{') {
+          try {
+            const obj = JSON.parse(s);
+            const parts = Object.keys(obj)
+              .filter(k => obj[k] !== null && obj[k] !== '' && obj[k] !== undefined)
+              .map(k => {
+                const label = KEY_CN[k];
+                const v = typeof obj[k] === 'object' ? '已提交 ' + (Array.isArray(obj[k]) ? obj[k].length + ' 项' : '') : obj[k];
+                return label ? label + '：' + v : '';
+              })
+              .filter(Boolean);
+            if (parts.length) return roleCn(parts.join(' · '));
+            return '已提交操作';
+          } catch (e) { /* 非标准 JSON，原样返回 */ }
+        }
+        return roleCn(s);
+      }
+
+      function actionTag(action) {
+        if (/LOGIN_FAIL/.test(action)) return `<span class="tag tag-red no-dot">登录失败</span>`;
+        if (/LOGIN_OK/.test(action)) return `<span class="tag tag-green no-dot">登录成功</span>`;
+        if (/EXPORT/.test(action)) return `<span class="tag tag-amber no-dot">数据导出</span>`;
+        if (/user\//.test(action)) return `<span class="tag tag-blue no-dot">账号管理</span>`;
+        if (/config\//.test(action)) return `<span class="tag tag-blue no-dot">改参数配置</span>`;
+        return `<span class="tag tag-gray no-dot">业务写入</span>`;
+      }
+
+      async function load() {
+        const q = {
+          page: state.page,
+          pageSize: state.pageSize,
+          username: $('fUser').value.trim(),
+          action: $('fAction').value.trim(),
+          start: $('fStart').value,
+          end: $('fEnd').value
+        };
+        let res;
+        try {
+          res = await API.getAuditLogs(q);
+        } catch (e) {
+          $('logTbody').innerHTML = `<tr><td colspan="6"><div class="empty"><div class="empty-desc">${Utils.esc(e.message || '日志读取失败')}</div></div></td></tr>`;
+          return;
+        }
+        const rows = res.list;
+        if (!rows.length) {
+          $('logTbody').innerHTML = '<tr><td colspan="6"><div class="empty"><div class="empty-desc">这段时间没有日志</div></div></td></tr>';
+        } else {
+          $('logTbody').innerHTML = rows.map(r => `
+            <tr>
+              <td class="log-time">${Utils.esc(r.create_time || '')}</td>
+              <td>${Utils.esc(r.real_name || r.username || '—')}<div class="fs-11 text-muted">${Utils.esc(r.username || '')}</div></td>
+              <td class="t-center">${ROLE_LABEL[r.role_code] || Utils.esc(r.role_code || '—')}</td>
+              <td>${actionTag(r.action)}<div class="fs-11 text-muted" style="margin-top:3px">${Utils.esc(actionText(r.action))}</div></td>
+              <td><div class="log-detail" title="${Utils.esc(detailText(r.detail))}">${Utils.esc(detailText(r.detail))}</div></td>
+              <td class="fs-11 text-muted">${Utils.esc(r.ip || '—')}</td>
+            </tr>`).join('');
+        }
+        $('pageInfo').textContent = `共 ${res.total} 条 · 第 ${res.page}/${res.totalPages} 页`;
+        $('pager').innerHTML = `
+          <button ${res.page <= 1 ? 'disabled' : ''} data-page="${res.page - 1}">上一页</button>
+          <button ${res.page >= res.totalPages ? 'disabled' : ''} data-page="${res.page + 1}">下一页</button>`;
+        $('pager').querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => {
+          state.page = Number(b.dataset.page);
+          load();
+        }));
+      }
+
+      $('searchBtn').addEventListener('click', () => { state.page = 1; load(); });
+      $('resetBtn').addEventListener('click', () => {
+        ['fUser', 'fAction', 'fStart', 'fEnd'].forEach(id => { $(id).value = ''; });
+        state.page = 1; load();
+      });
+      ['fUser', 'fAction'].forEach(id => $(id).addEventListener('keydown', e => {
+        if (e.key === 'Enter') { state.page = 1; load(); }
+      }));
+
+      load();
+    })();
+  </script>
+</body>
+</html>
